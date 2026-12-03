@@ -60,7 +60,7 @@
 ## 10. After lab session 1 (ADR-0037, ADR-0038; only once they are accepted)
 
 - [ ] 10.1 Rules: one `ScaleOutDue` (writes); `CoordinatorBound` gains the read and CPU conditions; promtool cases for both new conditions and for a read-heavy load that doesn't scale; runbook entries updated
-- [ ] 10.2 Coordinator (and replicas) export `go_cpu_seconds_total` and `go_gomaxprocs` from `runtime/metrics`; test
+- [ ] 10.2 Every process exports `process_cpu_seconds_total` (user + system from `getrusage`) and `go_gomaxprocs` (ADR-0039); `CoordinatorBound` gains `cause: cpu` (85% of GOMAXPROCS over 2 min, 3 min); tests and a promtool case
 - [x] 10.3 `kvscale`: capacity through `update-auto-scaling-group --desired-capacity`; no suspension, no protection removal; tests of the exact calls; `internal/scale` decision table without the read trigger
 - [x] 10.4 `infra/app.yaml`: `NewInstancesProtectedFromScaleIn: false` on the three groups; `make lint`
 - [ ] 10.5 Session 2: CPU profile of the coordinator under workload B (pprof on the metrics port) into `docs/m5/benchmark.md`; any change it suggests gets its own ADR

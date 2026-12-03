@@ -5,6 +5,8 @@
 - Date: 2026-12-03
 - Supersedes in part ADR-0032: the read scale-out condition and the coordinator-bound
   check. ADR-0032's write condition, scale-in rule, guards and windows stay.
+- Superseded in part by ADR-0039: the CPU metric is `process_cpu_seconds_total` (user +
+  system, from `getrusage`), not `/cpu/classes/total`, which counts available CPU time.
 
 ## Context
 
