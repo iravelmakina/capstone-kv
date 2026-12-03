@@ -99,3 +99,8 @@ autoscaling suspend-processes  -> AccessDenied for the voclabs role (not authori
 autoscaling set-desired-capacity (group shard-3a) -> AccessDenied (no identity-based policy
                                   allows autoscaling:SetDesiredCapacity)
 Nothing changed: shard-3a..c still have desired 0 and no instances.
+
+== Steady load meant for the join (make bench-profile LOAD=sustained LOW=600 HIGH=600 THREADS=96)
+Ran 19:23:20-19:53:20 on 2 sets (the join could not start): 599.9 ops/s for 1,800 s, 0 failed;
+READ p99 8.3 ms; UPDATE p50 7.8 ms, p99 44.0 ms, p99.9 263 ms.
+Full output: bench-results/1e8a2fe2c637/20261203T195334Z-sustained.txt (also in S3).
