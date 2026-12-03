@@ -7,6 +7,9 @@
 - Settles ADR-0014's "M5 will replace the shard instances with an Auto Scaling group"
   (only the extra replica set gets groups; nodes a/b/c stay) and ADR-0020's "the scaling
   unit is a replica set". Changes ADR-0014's coordinator size: t3.small → t3.medium.
+- Superseded in part by ADR-0038: capacity through `update-auto-scaling-group` (the lab
+  denies `SetDesiredCapacity` and `SuspendProcesses`); no suspended processes, no scale-in
+  protection.
 
 ## Context
 

@@ -57,6 +57,15 @@
 - [ ] 8.4 Session 3: gradual and spike profiles (`scripts/m5-bench.sh`), each from 2 sets with a reset between; session 4: sustained profile; latency, throughput, replica sets, live replicas and nodes over time exported before teardown; monitor disk before and after; comparison with the M2 baseline in `docs/m5/benchmark.md`
 - [ ] 8.5 Each session: evidence in `docs/m5/evidence/aws-*.txt` with account IDs as `<ACCOUNT_ID>`; `make down-app` by the author; `docs/m5/cost.md` with actual spend
 
+## 10. After lab session 1 (ADR-0037, ADR-0038; only once they are accepted)
+
+- [ ] 10.1 Rules: one `ScaleOutDue` (writes); `CoordinatorBound` gains the read and CPU conditions; promtool cases for both new conditions and for a read-heavy load that doesn't scale; runbook entries updated
+- [ ] 10.2 Coordinator (and replicas) export `go_cpu_seconds_total` and `go_gomaxprocs` from `runtime/metrics`; test
+- [ ] 10.3 `kvscale`: capacity through `update-auto-scaling-group --desired-capacity`; no suspension, no protection removal; tests of the exact calls; `internal/scale` decision table without the read trigger
+- [ ] 10.4 `infra/app.yaml`: `NewInstancesProtectedFromScaleIn: false` on the three groups; `make lint`
+- [ ] 10.5 Session 2: CPU profile of the coordinator under workload B (pprof on the metrics port) into `docs/m5/benchmark.md`; any change it suggests gets its own ADR
+- [ ] 10.6 `bench-profile` results: the header names the profile, not workloads and runs
+
 ## 9. Defense material
 
 - [x] 9.1 README: how to bring M5 up, how to verify it, what changed since M4, that only shard-3 can be removed

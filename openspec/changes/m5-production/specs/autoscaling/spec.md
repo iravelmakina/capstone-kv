@@ -21,25 +21,32 @@ scaling.
 ### Requirement: Scale-out condition for writes
 A write scale-out SHALL be due when, for at least 3 minutes, a shard's write p99 at the
 coordinator over 2 minutes is above 50 ms, its leader's own write p99 is above 40 ms, and
-the shard receives at least 100 requests per second.
+the shard receives at least 100 requests per second. Reads SHALL NOT start a scale-out
+(ADR-0037). All scaling thresholds SHALL be histogram bucket edges.
 
 #### Scenario: Write latency in the shard
 - **WHEN** shard-1's coordinator write p99 stays above 50 ms and its leader's write p99 above 40 ms for 3 minutes under 800 requests per second
 - **THEN** the scale-out condition is firing, and the executor starts a scale-out if no guard blocks it
 
-#### Scenario: Coordinator-bound
+#### Scenario: Idle store doesn't scale
+- **WHEN** a shard's write p99 is above 50 ms while it receives 20 requests per second
+- **THEN** the scale-out condition does not fire
+
+### Requirement: Coordinator-bound reported
+The store SHALL be reported as coordinator-bound, and SHALL NOT be scaled because of it,
+when for at least 3 minutes at 100 requests per second or more a shard's coordinator write
+p99 is above 50 ms while its leader's is at or below 40 ms, or a shard's coordinator read
+p99 is above 12 ms while all its replicas' read p99 are at or below 8 ms, or the
+coordinator's CPU is above 85% of its CPUs over 2 minutes. The coordinator SHALL export its
+CPU time for this.
+
+#### Scenario: Coordinator-bound on writes
 - **WHEN** the coordinator's write p99 is above 50 ms but every leader's write p99 is below 40 ms
 - **THEN** no scale-out starts, and the executor reports the store as coordinator-bound
 
-### Requirement: Scale-out condition for reads
-A read scale-out SHALL be due when, for at least 5 minutes, a shard's read p99 at the
-coordinator over 2 minutes is above 12 ms, at least one of its replicas' read p99 is above
-8 ms, and the shard receives at least 100 requests per second. All scaling thresholds SHALL
-be histogram bucket edges.
-
-#### Scenario: Idle store doesn't scale
-- **WHEN** a shard's read p99 is above 12 ms while it receives 20 requests per second
-- **THEN** the scale-out condition does not fire
+#### Scenario: Coordinator-bound on reads
+- **WHEN** under a read-heavy load the coordinator's read p99 is above 12 ms, its CPU above 85%, and every replica's read p99 at or below 8 ms
+- **THEN** the coordinator-bound alert fires, no scale-out starts, and the executor names it when it holds a decision
 
 ### Requirement: Scale-in condition
 A scale-in SHALL be due only when every shard's read and write p99 at the coordinator over
@@ -91,11 +98,20 @@ A scale-out SHALL launch one replica set of three replicas, one in each AZ with 
 ID fixed by its subnet, wait until the coordinator reports it registered with a leader and
 at least 2 live replicas, then start the migration that adds it to the ring (see
 `shard-rebalancing`). The action SHALL count as finished when that migration is done.
-Launched instances SHALL NOT be terminated or replaced by AWS on its own initiative.
 
 #### Scenario: New nodes take traffic
 - **WHEN** a scale-out finishes
 - **THEN** the coordinator's `kv_requests_total` shows requests for the new shard, and its replicas' `kv_store_keys` are above zero
+
+### Requirement: Extra-set instances
+Capacity SHALL change only through calls the lab role is allowed to make (ADR-0038). AWS
+SHALL NOT terminate a launched instance on its own initiative; it MAY replace one that
+fails its EC2 status checks, and the replacement SHALL rejoin under the same replica ID and
+resync from its leader.
+
+#### Scenario: Replaced extra-set instance
+- **WHEN** AWS replaces a shard-3 instance that failed its status checks
+- **THEN** the new instance registers as the same replica, pulls the shard's log from its leader, and no scaling action starts until it is back
 
 ### Requirement: Scale-in sequence
 A scale-in SHALL first run the migration that removes the extra replica set from the ring,
@@ -110,6 +126,10 @@ deploy SHALL refuse to run while the extra set isn't retired.
 #### Scenario: Deploy while scaled out
 - **WHEN** someone runs the deploy while shard-3 is active
 - **THEN** the deploy refuses and says shard-3 must be removed first
+
+#### Scenario: Teardown while scaled out
+- **WHEN** the app stack is deleted while shard-3 has instances
+- **THEN** the deletion completes without a person terminating instances
 
 ### Requirement: Decisions recorded
 Every scaling decision, including a blocked one, SHALL be logged by the executor with the

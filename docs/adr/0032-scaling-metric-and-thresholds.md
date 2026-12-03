@@ -5,6 +5,8 @@
   Claude Code; revised after the AI design review (`docs/m5/ai-review.md`).
 - Date: 2026-11-27
 - Supersedes in part ADR-0031: one more histogram edge (12 ms). Its other edges stay.
+- Superseded in part by ADR-0037: no read scale-out (the coordinator saturates on reads
+  first); `CoordinatorBound` covers reads and the coordinator's CPU.
 
 ## Context
 
