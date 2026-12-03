@@ -221,3 +221,15 @@ migration remove-shard-3-1796330125
   coordinator 5xx during the migration: 0
 verifier: 98 writes during the migration, 98 acknowledged, 0 answered 5xx, 0 acknowledged but not read back
   writes that waited on shard-3's cutover hold: 24
+
+== Teardown (author: make down-app, from 20:52)
+Nodes, client and security group rules went first; shard-3's three groups stayed in
+DELETE_IN_PROGRESS: CloudFormation set them to desired 0, and Auto Scaling cancelled it
+("Could not scale to desired capacity because all remaining instances are protected from
+scale-in"). The instances had scale-in protection (ADR-0035), which only kvscale removes on
+the way down; this manual run had no kvscale. The author terminated the three instances
+(aws ec2 terminate-instances), the groups were deleted, and then the rest:
+velmakina-kv-app deleted. Afterwards: no instances, no Auto Scaling groups; stacks left
+velmakina-kv-network and velmakina-kv-artifacts (long-lived).
+The second 600 ops/s run was still going and ended with SSM status Failed, no summary: its
+client was deleted mid-run (nothing in it was needed; the join and leave are above).
