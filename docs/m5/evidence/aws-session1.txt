@@ -104,3 +104,120 @@ Nothing changed: shard-3a..c still have desired 0 and no instances.
 Ran 19:23:20-19:53:20 on 2 sets (the join could not start): 599.9 ops/s for 1,800 s, 0 failed;
 READ p99 8.3 ms; UPDATE p50 7.8 ms, p99 44.0 ms, p99.9 263 ms.
 Full output: bench-results/1e8a2fe2c637/20261203T195334Z-sustained.txt (also in S3).
+
+== Capacity for shard-3, tested by the author in the terminal
+aws autoscaling update-auto-scaling-group --auto-scaling-group-name velmakina-kv-app-shard-3a --desired-capacity 1
+  -> allowed (no output); the same for -3b and -3c (run by the author). So the lab role may
+     change a group's desired capacity through UpdateAutoScalingGroup, though it is denied
+     SetDesiredCapacity and SuspendProcesses. Processes stayed unsuspended for this test.
+
+== Manual join and leave of shard-3 under load (task 8.2)
+Load: make bench-profile LOAD=sustained LOW=600 HIGH=600 THREADS=96 on the client (YCSB A).
+Driver: a scratch copy of scripts/local-migrate.sh for AWS (sizes from Prometheus, verifier
+from the laptop against the coordinator's public URL, migration through the admin API).
+20:32:20 waiting for shard-3 (groups started by the author) to register and serve
+20:33:41 shard-3 serves
+== 20:33:41 before
+  shard-1 active leader 1a
+  shard-2 active leader 2c
+  shard-3 pending leader 3a
+  keys 1a 51082
+  keys 1b 51082
+  keys 1c 51082
+  keys 2a 48919
+  keys 2b 48919
+  keys 2c 48919
+  keys 3a 0
+  log_bytes 1a 1134903858
+  log_bytes 1b 1134786356
+  log_bytes 1c 1135295931
+  log_bytes 2a 1188406996
+  log_bytes 2b 1186934624
+  log_bytes 2c 1188031709
+  log_bytes 3a 0
+  requests/s shard-1 455
+  requests/s shard-2 434
+20:33:43 start migration {"add":"shard-3"}
+migration add-shard-3-1796330023
+== 20:34:11 after: done in 27 s
+{"ring":["shard-1","shard-2","shard-3"],"sources":{"shard-1":{"commitPoint":947916,"copied":21280,"left":67,"tailLSN":953658,"snapshotDone":true,"cutOver":true,"purged":true,"unfrozen":true},"shard-2":{"commitPoint":997420,"copied":16261,"left":107,"tailLSN":1001566,"snapshotDone":true,"cutOver":true,"purged":true,"unfrozen":true}}}
+  shard-1 active leader 1a
+  shard-2 active leader 2c
+  shard-3 active leader 3a
+  keys 1a 30410
+  keys 1b 30410
+  keys 1c 30410
+  keys 2a 33196
+  keys 2b 33196
+  keys 2c 33196
+  keys 3a 36497
+  keys 3b 36497
+  keys 3c 36497
+  log_bytes 1a 1150691624
+  log_bytes 1b 1150671241
+  log_bytes 1c 1150758768
+  log_bytes 2a 1205388288
+  log_bytes 2b 1205042976
+  log_bytes 2c 1205282776
+  log_bytes 3a 51803237
+  log_bytes 3b 51484303
+  log_bytes 3c 51443537
+  requests/s shard-1 301
+  requests/s shard-2 334
+  requests/s shard-3 136
+  coordinator 5xx during the migration: 0
+verifier: 101 writes during the migration, 101 acknowledged, 0 answered 5xx, 0 acknowledged but not read back
+  writes that waited on a cutover hold (kv_write_hold_seconds, cumulative buckets):
+    shard-1: 35 in all; <=0.05 s 9, <=0.12 s 11, <=0.25 s 35   (sum 4.37 s)
+    shard-2: 71 in all; <=0.05 s 10, <=0.12 s 24, <=0.25 s 62, <=0.5 s 71   (sum 11.68 s)
+
+== 20:35:23 before
+  shard-1 active leader 1a
+  shard-2 active leader 2c
+  shard-3 active leader 3a
+  keys 1a 30410
+  keys 1b 30410
+  keys 1c 30410
+  keys 2a 33196
+  keys 2b 33196
+  keys 2c 33196
+  keys 3a 36497
+  keys 3b 36497
+  keys 3c 36497
+  log_bytes 1a 1156083527
+  log_bytes 1b 1156065542
+  log_bytes 1c 1156183044
+  log_bytes 2a 1211318542
+  log_bytes 2b 1211013996
+  log_bytes 2c 1211231015
+  log_bytes 3a 58340185
+  log_bytes 3b 58644731
+  log_bytes 3c 58597970
+  requests/s shard-1 180
+  requests/s shard-2 202
+  requests/s shard-3 219
+20:35:25 start migration {"remove":"shard-3"}
+migration remove-shard-3-1796330125
+== 20:35:50 after: done in 23 s
+{"ring":["shard-1","shard-2"],"sources":{"shard-3":{"commitPoint":49135,"copied":37992,"left":21,"tailLSN":51490,"snapshotDone":true,"cutOver":true,"purged":true,"unfrozen":true}}}
+  shard-1 active leader 1a
+  shard-2 active leader 2c
+  shard-3 retired leader 3a
+  keys 1a 51175
+  keys 1b 51175
+  keys 1c 51175
+  keys 2a 49027
+  keys 2b 49027
+  keys 2c 49027
+  log_bytes 1a 1188635345
+  log_bytes 1b 1188601773
+  log_bytes 1c 1187924338
+  log_bytes 2a 1237918040
+  log_bytes 2b 1238354476
+  log_bytes 2c 1237777757
+  requests/s shard-1 218
+  requests/s shard-2 242
+  requests/s shard-3 141
+  coordinator 5xx during the migration: 0
+verifier: 98 writes during the migration, 98 acknowledged, 0 answered 5xx, 0 acknowledged but not read back
+  writes that waited on shard-3's cutover hold: 24

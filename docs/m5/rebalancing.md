@@ -1,7 +1,7 @@
 # M5 rebalancing: shard sizes before and after
 
 > Written by Claude Code on 2026-11-28 from the runs below, which it made itself on the
-> local Docker cluster (`make local-join`, `make local-leave`). The AWS section (task 7.2)
+> local Docker cluster (`make local-join`, `make local-leave`). The AWS section (task 8.2)
 > is added in the first lab session. Spec `shard-rebalancing` "Progress, alerts and
 > evidence"; ADR-0033 (algorithm), ADR-0011 (ring, 128 virtual nodes, 10% target).
 
@@ -73,8 +73,58 @@ Sizes are each replica set's leader's `/health` (`keys`, `logBytes`); the same n
   `internal/shard/migrate_test.go`), including a 100,000-key add and remove under four
   writers: 30,889 / 33,403 / 36,408 keys after the add.
 
-## AWS
+## AWS (lab session 1, 2026-12-03)
 
-To be added in lab session 1 (task 8.2): the same join and leave under load, with the
-dashboard's keys, log bytes and request rate per shard, the 5xx count, the longest write
-hold, and the verifier's result.
+**Setup:** release `1e8a2fe2c637`, two base sets on nodes A–C (t3.small), coordinator
+t3.medium, W = 2 / R = 2, migration rate 2,000 records/s. Load: YCSB workload A at 600 ops/s
+with 96 threads from the benchmark client for the whole run (`make bench-profile
+LOAD=sustained LOW=600 HIGH=600`); 100,001 records of ≈ 1 KB. Shard-3's three instances were
+started by the author through `update-auto-scaling-group` (the lab denies
+`SetDesiredCapacity`, which ADR-0035 planned on). A verifier on the laptop wrote new keys
+through the coordinator's public address throughout and read every acknowledged one back.
+Sizes are `kv_store_keys` and `kv_log_bytes` from the monitor's Prometheus; raw output in
+[`evidence/aws-session1.txt`](evidence/aws-session1.txt).
+
+### Join (migration `add-shard-3-1796330023`)
+
+| Set | Keys before | Keys after | Log before | Log after |
+| --- | ---: | ---: | ---: | ---: |
+| shard-1 | 51,082 | 30,410 | 1,135 MB | 1,151 MB |
+| shard-2 | 48,919 | 33,196 | 1,188 MB | 1,205 MB |
+| shard-3 | 0 (pending) | 36,497 | 0 | 52 MB |
+| **Total** | **100,001** | **100,103** | | |
+
+- **Took 27 s** from the request to phase `done`; shard-1 copied 21,280 records and shard-2
+  16,261 (snapshot plus tail).
+- **Clients:** 0 answers 5xx at the coordinator; YCSB logged 0 failed requests; the
+  verifier's 101 writes were all acknowledged and all read back with their values.
+- **Write holds:** 106 writes waited on a cutover (35 on shard-1, all within 0.25 s; 71 on
+  shard-2, all within 0.5 s; mean ≈ 0.15 s), against ADR-0033's 2 s bound.
+- **Spread:** mean 33,368 keys; shard-1 −8.9%, shard-2 −0.5%, shard-3 +9.4%: within
+  ADR-0011's 10%. Counts add up: 100,001 + 101 verifier keys + the verifier's last in-flight
+  write (as locally).
+- **Requests:** at 600 ops/s, 455 / 434 requests/s on shard-1 / shard-2 before (1-minute
+  rate, coordinator side); 1.5 minutes after the join 180 / 202 / 219 requests/s on the
+  three sets, so each set took about a third of the traffic.
+- **Logs** of the sources grow during a join (snapshot reads don't shrink them; purge
+  records are appended); they shrink only when the log is compacted, which M5 doesn't add.
+
+### Leave (migration `remove-shard-3-1796330125`)
+
+| Set | Keys before | Keys after |
+| --- | ---: | ---: |
+| shard-1 | 30,410 | 51,175 |
+| shard-2 | 33,196 | 49,027 |
+| shard-3 | 36,497 | retired |
+
+- **Took 23 s**; shard-3 copied 37,992 records back. 0 answers 5xx; the verifier's 98
+  writes all acknowledged and read back; 24 writes waited on shard-3's cutover.
+- Shard-3's instances keep running after `retired` until its groups go back to 0 (here
+  `make down-app`); the coordinator forgets the set only after they stopped.
+
+### What this adds to the local run
+
+Real load during the copy and the cutovers (600 ops/s, a third of the store's ceiling), the
+holds measured (well under the bound), and three-way balance under traffic. Not measured
+here: the copy's effect on the sources' write p99 at higher load (the final profiles, after
+the ADRs this session raised).
