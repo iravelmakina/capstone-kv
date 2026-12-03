@@ -211,7 +211,7 @@ Committed on the instruction to continue without stops; review later.
   the dashboard and kvscale's log) and the summary lines only (SSM keeps 24,000 characters).
   `KVBENCH_DIR` replaces `/opt/kvbench` for a local trial.
 - Makefile: `bench-aws` takes `BENCH_SCRIPT` / `BENCH_ARGS` (defaults give exactly the old
-  command); `make bench-profile PROFILE= LOW= HIGH= [THREADS=]` calls it with the new
+  command); `make bench-profile LOAD= LOW= HIGH= [THREADS=]` calls it with the new
   script and the profile as label.
 - Checked locally with stand-ins for `aws` and `timeout` (scratchpad only): `calibrate`
   100 → 200 ops/s with 16 threads ran 99.9 and 199.9 ops/s for 180.1 s each, 0 failures,
