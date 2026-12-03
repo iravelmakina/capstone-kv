@@ -137,8 +137,8 @@
         "time": "2026-11-28T12:00:00Z",
         "msg": "decision",
         "action": "none",
-        "reason": "scale-out due ([shard-1/read])",
-        "blocked": "replica 1c of shard-1 is down"
+        "reason": "2 sets; no scale-out condition",
+        "blocked": ""
       }
     ]
   },

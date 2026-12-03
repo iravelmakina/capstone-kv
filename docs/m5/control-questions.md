@@ -16,9 +16,12 @@
   M3 the write ceiling was the leader's fsync and the W = 2 round trip, with the CPU far
   from full. So we scale on what the client feels: **p99 latency per shard**, the brief's
   rule, plus a **cause check** on the shard's own metric (ADR-0032): write p99 > 50 ms at
-  the coordinator *and* the leader's own write p99 > 40 ms for 3 min; reads > 12 ms and the
-  slowest replica > 8 ms for 5 min. The cause check stops us adding a set when the
-  coordinator is the bottleneck (`CoordinatorBound` alert instead).
+  the coordinator *and* the leader's own write p99 > 40 ms for 3 min. The cause check stops
+  us adding a set when the coordinator is the bottleneck (`CoordinatorBound` alert
+  instead). Measured in AWS: under read-heavy load the coordinator ran at 99% CPU while the
+  replicas answered in 4 ms, so a read trigger could never fire before the coordinator was
+  full, and a new set wouldn't have helped; ADR-0037 dropped it. That is the stateful case
+  in one line: the metric must say *where* the time goes, not just that it is high.
 - **Guards** belong to stateful scaling: no scale action while a replica is down, a set has
   no leader, a write hold happened in the last 5 min, within 10 min of the last migration,
   or below 100 req/s (p99 of a handful of requests is noise).

@@ -234,21 +234,13 @@ func Exec(ctx context.Context, name string, args ...string) ([]byte, error) {
 }
 
 // ASGs is the extra set's three single-subnet groups (ADR-0035), driven with the author's
-// lab credentials (the AWS CLI's profile and region come from the environment).
+// lab credentials (the AWS CLI's profile and region come from the environment). Capacity
+// changes through update-auto-scaling-group, the call the lab role is allowed (ADR-0038:
+// SetDesiredCapacity and SuspendProcesses are denied). The groups have no scaling policies
+// and no scale-in protection, so desired 0 terminates the instances.
 type ASGs struct {
 	Groups []string // e.g. velmakina-kv-app-shard-3a, -3b, -3c
 	Run    Runner
-}
-
-// Prepare suspends the processes that would let a group terminate or replace on its own.
-func (a ASGs) Prepare(ctx context.Context) error {
-	for _, g := range a.Groups {
-		if _, err := a.Run(ctx, "aws", "autoscaling", "suspend-processes", "--auto-scaling-group-name", g,
-			"--scaling-processes", "ReplaceUnhealthy", "AZRebalance"); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 type asgInstance struct {
@@ -299,32 +291,13 @@ func (a ASGs) Instances(ctx context.Context) (int, error) {
 // Start sets every group's desired capacity to 1.
 func (a ASGs) Start(ctx context.Context) error { return a.setDesired(ctx, 1) }
 
-// Stop removes the instances' scale-in protection (it would keep them alive), then sets
-// every group's desired capacity to 0.
-func (a ASGs) Stop(ctx context.Context) error {
-	m, err := a.describe(ctx)
-	if err != nil {
-		return err
-	}
-	for g, is := range m {
-		var ids []string
-		for _, i := range is {
-			ids = append(ids, i.InstanceId)
-		}
-		if len(ids) == 0 {
-			continue
-		}
-		args := append([]string{"autoscaling", "set-instance-protection", "--auto-scaling-group-name", g, "--no-protected-from-scale-in", "--instance-ids"}, ids...)
-		if _, err := a.Run(ctx, "aws", args...); err != nil {
-			return err
-		}
-	}
-	return a.setDesired(ctx, 0)
-}
+// Stop sets every group's desired capacity to 0 (the executor calls it only once the set
+// is retired).
+func (a ASGs) Stop(ctx context.Context) error { return a.setDesired(ctx, 0) }
 
 func (a ASGs) setDesired(ctx context.Context, n int) error {
 	for _, g := range a.Groups {
-		if _, err := a.Run(ctx, "aws", "autoscaling", "set-desired-capacity", "--auto-scaling-group-name", g,
+		if _, err := a.Run(ctx, "aws", "autoscaling", "update-auto-scaling-group", "--auto-scaling-group-name", g,
 			"--desired-capacity", strconv.Itoa(n)); err != nil {
 			return err
 		}
@@ -344,9 +317,6 @@ type Compose struct {
 func (c Compose) compose(ctx context.Context, args ...string) ([]byte, error) {
 	return c.Run(ctx, "docker", append([]string{"compose", "--project-directory", c.Dir, "--profile", "shard3"}, args...)...)
 }
-
-// Prepare does nothing locally.
-func (Compose) Prepare(context.Context) error { return nil }
 
 // Instances counts the running shard-3 containers.
 func (c Compose) Instances(ctx context.Context) (int, error) {

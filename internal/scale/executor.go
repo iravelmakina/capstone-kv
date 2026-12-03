@@ -39,10 +39,9 @@ type Proposals interface {
 
 // Capacity starts and stops the extra replica set's instances.
 type Capacity interface {
-	Prepare(ctx context.Context) error // AWS: suspend the groups' own processes (ADR-0035)
 	Instances(ctx context.Context) (int, error)
 	Start(ctx context.Context) error // one instance per AZ
-	Stop(ctx context.Context) error  // remove scale-in protection, then none
+	Stop(ctx context.Context) error  // none (only after the set is retired)
 }
 
 // Notifier tells people (Alertmanager, so Telegram).
@@ -67,7 +66,6 @@ type Executor struct {
 
 	launchedAt time.Time
 	last       string // the last decision told, so a repeated one isn't sent again
-	prepared   bool
 }
 
 // Queries the executor reads (ADR-0032).
@@ -207,12 +205,6 @@ func (e *Executor) gather(ctx context.Context) (Inputs, error) {
 func (e *Executor) act(ctx context.Context, d Decision) error {
 	switch d.Action {
 	case LaunchSet:
-		if !e.prepared {
-			if err := e.Capacity.Prepare(ctx); err != nil {
-				return fmt.Errorf("prepare capacity: %w", err)
-			}
-			e.prepared = true
-		}
 		if err := e.Capacity.Start(ctx); err != nil {
 			return fmt.Errorf("start %s: %w", ExtraSet, err)
 		}

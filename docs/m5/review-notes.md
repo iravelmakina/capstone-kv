@@ -217,3 +217,28 @@ Committed on the instruction to continue without stops; review later.
   100 → 200 ops/s with 16 threads ran 99.9 and 199.9 ops/s for 180.1 s each, 0 failures,
   p99 9.5 / 6.0 ms. `make -n` shows the SSM command for both scripts.
 
+## Group 10 after lab session 1 (ADR-0037, ADR-0038): tasks 10.1 (without CPU), 10.3, 10.4, 10.6
+
+Explained to the author in chat before the commit; she said "Yes, commit".
+
+- `internal/scale`: capacity through `update-auto-scaling-group --desired-capacity 1|0`
+  per group, the call the lab allows; `Prepare` (suspend-processes, denied) and the
+  scale-in protection removal are gone from the `Capacity` interface and the executor. The
+  test pins the six exact commands.
+- `infra/app.yaml`: `NewInstancesProtectedFromScaleIn: false` on the three groups; comment
+  says why (protection only blocked the teardown; one AZ per group; a replacement resyncs).
+- `monitoring/rules.yml`: the read `ScaleOutDue` rule is deleted; `CoordinatorBound` has
+  two rules, `cause: write` (as before) and `cause: read` (coordinator read p99 > 12 ms with
+  every replica <= 8 ms, >= 100 req/s, 3 min). A promtool case reproduces session 1's
+  read-heavy overload: `CoordinatorBound` (read) at 6 min, `ScaleOutDue` never. A mutation
+  (replica edge 8 → 4 ms) makes the case fail.
+- Runbook entries `ScaleOutDue` and `CoordinatorBound`, README, control-question notes,
+  eval situation 03 (kvscale no longer logs a read scale-out) follow.
+- `Makefile`: `BENCH_DESC` names the profile in `bench-profile` result headers.
+- Not in this commit: the coordinator's CPU metric (10.2) and the CPU condition of
+  `CoordinatorBound`: ADR-0037 names `/cpu/classes/total:cpu-seconds`, which is CPU time
+  available (GOMAXPROCS × elapsed), not used; waiting for the author on a correcting ADR.
+- One `internal/coordinator` test failed once while all packages ran with `-race` together;
+  it didn't come back in 2 full runs and 5 runs of the package alone; its name was lost
+  (output cut). Recorded as intermittent under load, in code not touched here.
+

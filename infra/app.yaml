@@ -365,14 +365,17 @@ Resources:
   # Runs go-ycsb inside the VPC, so the numbers measure the store, not the internet. No
   # inbound ports: it's driven through SSM. Public subnet B (a different AZ from the
   # coordinator), with a public IP only so its SSM agent can reach AWS.
-  # --- M5: the extra replica set (ADR-0035) -------------------------------------------------
+  # --- M5: the extra replica set (ADR-0035, ADR-0038) ---------------------------------------
   # shard-3 is three Auto Scaling groups, one per private subnet, of at most one instance.
   # The scaling executor (cmd/kvscale, run by the author) sets their desired capacity to 1
-  # or 0; nothing else does: there are no scaling policies, DesiredCapacity is left out of
-  # the template (so a stack update never changes it), new instances are protected from
-  # scale-in, and kvscale suspends ReplaceUnhealthy and AZRebalance on each group before it
-  # acts (CloudFormation has no property for suspended processes). Each instance learns its
-  # replica ID, shard and port from its group's tags, through instance-metadata tags.
+  # or 0 with update-auto-scaling-group, the call the lab allows; nothing else does: there
+  # are no scaling policies, and DesiredCapacity is left out of the template (so a stack
+  # update never changes it). No scale-in protection (it only blocked the stack's deletion,
+  # lab session 1) and no suspended processes (the lab denies SuspendProcesses): one AZ per
+  # group leaves AZRebalance nothing to do, and an instance that fails its EC2 status checks
+  # is replaced by one that rejoins empty under the same replica ID and resyncs from its
+  # leader. Each instance learns its replica ID, shard and port from its group's tags,
+  # through instance-metadata tags.
   ShardSetTemplate:
     Type: AWS::EC2::LaunchTemplate
     Properties:
@@ -420,7 +423,7 @@ Resources:
         Version: !GetAtt ShardSetTemplate.LatestVersionNumber
       MinSize: "0"
       MaxSize: "1"
-      NewInstancesProtectedFromScaleIn: true
+      NewInstancesProtectedFromScaleIn: false
       HealthCheckType: EC2
       VPCZoneIdentifier:
         - !ImportValue
@@ -440,7 +443,7 @@ Resources:
         Version: !GetAtt ShardSetTemplate.LatestVersionNumber
       MinSize: "0"
       MaxSize: "1"
-      NewInstancesProtectedFromScaleIn: true
+      NewInstancesProtectedFromScaleIn: false
       HealthCheckType: EC2
       VPCZoneIdentifier:
         - !ImportValue
@@ -460,7 +463,7 @@ Resources:
         Version: !GetAtt ShardSetTemplate.LatestVersionNumber
       MinSize: "0"
       MaxSize: "1"
-      NewInstancesProtectedFromScaleIn: true
+      NewInstancesProtectedFromScaleIn: false
       HealthCheckType: EC2
       VPCZoneIdentifier:
         - !ImportValue

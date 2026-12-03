@@ -412,6 +412,7 @@ LABEL ?=
 # bench-profile swaps in the M5 load profiles.
 BENCH_SCRIPT ?= bench.sh
 BENCH_ARGS ?= $(RUNS) '$(strip $(WORKLOADS))'
+BENCH_DESC ?= workloads: $(strip $(WORKLOADS)), runs per workload: $(RUNS)
 bench-aws:       ## YCSB A and B on the client in AWS (app stack up with BENCH=true)
 	@set -euo pipefail; \
 	out() { $(CFN) describe-stacks --stack-name $(APP_STACK) --query "Stacks[0].Outputs[?OutputKey=='$$1'].OutputValue" --output text; }; \
@@ -421,7 +422,7 @@ bench-aws:       ## YCSB A and B on the client in AWS (app stack up with BENCH=t
 	$(AWS) s3 cp .kvbench-linux s3://$(BUCKET)/bench/$(VERSION)/kvbench --quiet; \
 	$(AWS) s3 cp --recursive bench/workloads s3://$(BUCKET)/bench/$(VERSION)/workloads --quiet; \
 	$(AWS) s3 cp scripts/$(BENCH_SCRIPT) s3://$(BUCKET)/bench/$(VERSION)/$(BENCH_SCRIPT) --quiet; \
-	echo "client $$client -> $$url, $(RUNS) runs per workload: waiting for the SSM agent"; \
+	echo "client $$client -> $$url, $(BENCH_DESC): waiting for the SSM agent"; \
 	for i in $$(seq 30); do \
 	  [ "$$($(AWS) ssm describe-instance-information --filters Key=InstanceIds,Values=$$client --query 'InstanceInformationList[0].PingStatus' --output text)" = Online ] && break; \
 	  sleep 10; done; \
@@ -438,7 +439,7 @@ bench-aws:       ## YCSB A and B on the client in AWS (app stack up with BENCH=t
 	  case $$status in Pending|InProgress|Delayed) sleep 30;; *) break;; esac; \
 	done; \
 	result=bench-results/$(VERSION)/$$(date -u +%Y%m%dT%H%M%SZ)$(if $(LABEL),-$(LABEL)).txt; mkdir -p bench-results/$(VERSION); \
-	{ echo "release $(VERSION), client $$client -> $$url, workloads: $(strip $(WORKLOADS)), runs per workload: $(RUNS), label: $(or $(LABEL),-), SSM status: $$status"; \
+	{ echo "release $(VERSION), client $$client -> $$url, $(BENCH_DESC), label: $(or $(LABEL),-), SSM status: $$status"; \
 	  $(AWS) ssm get-command-invocation --command-id $$cmd --instance-id $$client --query StandardOutputContent --output text; } > $$result; \
 	cat $$result; \
 	$(AWS) s3 cp $$result s3://$(BUCKET)/$$result --quiet; \
@@ -451,7 +452,8 @@ bench-aws:       ## YCSB A and B on the client in AWS (app stack up with BENCH=t
 # calibrate: AUTOSCALE=no). Results like bench-aws's, labelled with the profile.
 bench-profile:   ## M5: a load profile on the AWS client (LOAD= LOW= HIGH= [THREADS=96])
 	@test -n "$(LOAD)" -a -n "$(LOW)" -a -n "$(HIGH)" || { echo "LOAD=calibrate|gradual|spike|sustained LOW=<ops/s> HIGH=<ops/s>"; exit 1; }
-	$(MAKE) bench-aws BENCH_SCRIPT=m5-bench.sh BENCH_ARGS="$(LOAD) $(LOW) $(HIGH) $(or $(THREADS),96)" LABEL=$(LOAD)
+	$(MAKE) bench-aws BENCH_SCRIPT=m5-bench.sh BENCH_ARGS="$(LOAD) $(LOW) $(HIGH) $(or $(THREADS),96)" \
+	  BENCH_DESC="profile $(LOAD), $(LOW)-$(HIGH) ops/s, $(or $(THREADS),96) threads" LABEL=$(LOAD)
 
 app-url:         ## print the coordinator URL of the running app stack
 	@$(CFN) describe-stacks --stack-name $(APP_STACK) \

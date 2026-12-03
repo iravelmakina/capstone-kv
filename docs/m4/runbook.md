@@ -63,20 +63,24 @@ that is how committed writes get lost.
 
 ## ScaleOutDue (info, M5)
 
-**Means:** a shard's p99 at the coordinator has been above its scale-out edge (writes 50 ms
-for 3 minutes, reads 12 ms for 5 minutes) at >= 100 requests/s, and the shard's own latency
-confirms it (leader write p99 > 40 ms, or a replica's read p99 > 8 ms) (ADR-0032).
+**Means:** a shard's write p99 at the coordinator has been above 50 ms for 3 minutes at
+>= 100 requests/s, and its leader's own write p99 is above 40 ms, so the time is spent in
+the shard (ADR-0032). Reads don't scale: on reads the coordinator saturates before the
+replicas slow down (ADR-0037); slow reads show as `CoordinatorBound`.
 **Check:** the executor's log (`make autoscale`): it either started a scale-out or names the
 guard that blocked it (a replica down, a migration or hold, the cooldown, the upper bound).
 **Do:** nothing while the executor runs. With it off, the ops agent proposes `scale_up`.
 
 ## CoordinatorBound (info, M5)
 
-**Means:** writes are slow at the coordinator but not at the shard's leader: the time is
-spent in the coordinator (CPU, credits) or the network, so a new replica set wouldn't help.
-**Check:** the coordinator's CPU and CPU credits (EC2 metrics), `go_goroutines`.
-**Do:** reduce load or size the coordinator up (ADR-0035 put it on t3.medium); stop a
-calibration run here (ADR-0032).
+**Means:** requests are slow at the coordinator but not in the shard, so a new replica set
+wouldn't help (ADR-0037). Label `cause`: `write` (coordinator write p99 > 50 ms, leader
+<= 40 ms) or `read` (coordinator read p99 > 12 ms, every replica <= 8 ms). Lab session 1
+showed the read case under workload B: the coordinator at 99% CPU, the replicas at 4 ms.
+**Check:** the coordinator's CPU (EC2 metrics: CPUUtilization; it runs in unlimited credit
+mode), `go_goroutines`, its log volume.
+**Do:** reduce load; the coordinator can't grow beyond t3.medium in the lab (ADR-0035), so
+the ceiling is what it is. Never scale out for it.
 
 ## MigrationStalled (info, M5)
 

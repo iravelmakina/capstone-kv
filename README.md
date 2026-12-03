@@ -202,9 +202,10 @@ changed keys without a restart.
 
 ### Autoscaling (M5)
 
-The executor `cmd/kvscale` (ADR-0032, ADR-0035) adds the replica set shard-3 when a shard's
-p99 is over its scale-out edge (writes 50 ms, reads 12 ms, confirmed by the shard's own
-latency, at >= 100 requests/s), and removes it when every shard has stayed below for 10
+The executor `cmd/kvscale` (ADR-0032, ADR-0035, ADR-0037, ADR-0038) adds the replica set
+shard-3 when a shard's write p99 is over 50 ms, confirmed by its leader's own latency, at
+>= 100 requests/s (reads don't scale: on reads the coordinator saturates first, reported as
+`CoordinatorBound`), and removes it when every shard has stayed below for 10
 minutes and the load has dropped under half of what it was at the scale-out. It never acts
 while a replica is down, a migration or a write hold runs, or within 10 minutes of the last
 change; it keeps 2-3 replica sets. Each step and each blocked decision is a JSON line on its
@@ -263,9 +264,10 @@ The scenarios each check must satisfy are in the
   a coordinator restart. Record format 3 (freeze, unfreeze, purge records). Only the extra
   set shard-3 can leave.
 - **Autoscaling (ADR-0032, ADR-0035):** `cmd/kvscale` on the laptop with lab credentials;
-  scale-out on p99 (writes 50 ms, reads 12 ms, confirmed on the shard) at ≥ 100 req/s;
-  scale-in after 10 min below and the load under half of the scale-out load; guards;
-  shard-3 as three single-subnet Auto Scaling groups (max 1). New bucket edge 12 ms;
+  scale-out on write p99 (50 ms, confirmed on the leader) at ≥ 100 req/s; scale-in after
+  10 min below and the load under half of the scale-out load; guards; shard-3 as three
+  single-subnet Auto Scaling groups (max 1) sized with `update-auto-scaling-group`; after
+  lab session 1 no read trigger (ADR-0037) and no scale-in protection (ADR-0038). New bucket edge 12 ms;
   recording rules and alerts `ScaleOutDue`, `ScaleInLatencyOk`, `CoordinatorBound`,
   `LeadersColocated`, `MigrationStalled`; Prometheus finds replicas through the coordinator's
   `/sd` (http_sd).

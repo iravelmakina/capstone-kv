@@ -137,7 +137,6 @@ func (w *world) Forget(context.Context, string) error {
 	w.cluster.Sets = w.cluster.Sets[:2]
 	return nil
 }
-func (w *world) Prepare(context.Context) error          { w.actions = append(w.actions, "prepare"); return nil }
 func (w *world) Instances(context.Context) (int, error) { return w.instances, nil }
 func (w *world) TransferLeader(_ context.Context, shard, to string) error {
 	w.actions = append(w.actions, "transfer "+shard+" "+to)
@@ -206,7 +205,7 @@ func TestExecutorCycle(t *testing.T) {
 	step(StopSet)
 	step(ForgetSet)
 	step(None)
-	if got := strings.Join(w.actions, ","); got != "prepare,start,join,leave,stop,forget" {
+	if got := strings.Join(w.actions, ","); got != "start,join,leave,stop,forget" {
 		t.Fatalf("actions %s", got)
 	}
 	if len(w.notified) < 5 {
@@ -216,8 +215,9 @@ func TestExecutorCycle(t *testing.T) {
 
 // --- clients ------------------------------------------------------------------------------
 
-// The AWS CLI calls, exactly: processes suspended, desired capacity 1 per group, and on the
-// way down protection removed before desired capacity 0.
+// The AWS CLI calls, exactly (ADR-0038): desired capacity 1 per group through
+// update-auto-scaling-group, and 0 the same way; nothing the lab denies (set-desired-capacity,
+// suspend-processes) and no protection calls.
 func TestASGCommands(t *testing.T) {
 	var calls []string
 	described := `{"AutoScalingGroups":[{"AutoScalingGroupName":"g-3a","Instances":[{"InstanceId":"i-1","LifecycleState":"InService"}]},
@@ -230,21 +230,22 @@ func TestASGCommands(t *testing.T) {
 		return nil, nil
 	}}
 	ctx := context.Background()
-	a.Prepare(ctx)
 	if n, _ := a.Instances(ctx); n != 2 {
 		t.Fatalf("instances %d, want 2", n)
 	}
 	calls = nil
 	a.Start(ctx)
-	if len(calls) != 3 || !strings.Contains(calls[0], "set-desired-capacity --auto-scaling-group-name g-3a --desired-capacity 1") {
-		t.Fatalf("start: %v", calls)
-	}
-	calls = nil
 	a.Stop(ctx)
-	joined := strings.Join(calls, "\n")
-	if !strings.Contains(joined, "--no-protected-from-scale-in --instance-ids i-1") ||
-		strings.Index(joined, "set-instance-protection") > strings.Index(joined, "--desired-capacity 0") {
-		t.Fatalf("stop must unprotect before desired 0:\n%s", joined)
+	want := []string{
+		"aws autoscaling update-auto-scaling-group --auto-scaling-group-name g-3a --desired-capacity 1",
+		"aws autoscaling update-auto-scaling-group --auto-scaling-group-name g-3b --desired-capacity 1",
+		"aws autoscaling update-auto-scaling-group --auto-scaling-group-name g-3c --desired-capacity 1",
+		"aws autoscaling update-auto-scaling-group --auto-scaling-group-name g-3a --desired-capacity 0",
+		"aws autoscaling update-auto-scaling-group --auto-scaling-group-name g-3b --desired-capacity 0",
+		"aws autoscaling update-auto-scaling-group --auto-scaling-group-name g-3c --desired-capacity 0",
+	}
+	if strings.Join(calls, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("calls:\n%s\nwant:\n%s", strings.Join(calls, "\n"), strings.Join(want, "\n"))
 	}
 }
 
