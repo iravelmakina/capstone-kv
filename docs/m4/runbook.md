@@ -75,10 +75,12 @@ guard that blocked it (a replica down, a migration or hold, the cooldown, the up
 
 **Means:** requests are slow at the coordinator but not in the shard, so a new replica set
 wouldn't help (ADR-0037). Label `cause`: `write` (coordinator write p99 > 50 ms, leader
-<= 40 ms) or `read` (coordinator read p99 > 12 ms, every replica <= 8 ms). Lab session 1
-showed the read case under workload B: the coordinator at 99% CPU, the replicas at 4 ms.
-**Check:** the coordinator's CPU (EC2 metrics: CPUUtilization; it runs in unlimited credit
-mode), `go_goroutines`, its log volume.
+<= 40 ms), `read` (coordinator read p99 > 12 ms, every replica <= 8 ms) or `cpu` (the
+coordinator using over 85% of its CPUs, ADR-0039). Lab session 1 showed the read case under
+workload B: the coordinator at 99% CPU, the replicas at 4 ms.
+**Check:** `rate(process_cpu_seconds_total{job="coordinator"}[2m]) / go_gomaxprocs` (the
+same as EC2's CPUUtilization; it runs in unlimited credit mode), `go_goroutines`, its log
+volume.
 **Do:** reduce load; the coordinator can't grow beyond t3.medium in the lab (ADR-0035), so
 the ceiling is what it is. Never scale out for it.
 

@@ -9,7 +9,8 @@ import (
 )
 
 // AddRuntime registers the Go runtime metrics the dashboard shows (ADR-0025): goroutines,
-// heap in use, GC cycles and GC pause times, read from runtime/metrics on every scrape.
+// heap in use, GC cycles and GC pause times, read from runtime/metrics on every scrape;
+// and the process's CPU time with GOMAXPROCS (ADR-0039).
 func (r *Registry) AddRuntime() {
 	r.Gauge("go_goroutines", "Goroutines that currently exist.", func() float64 {
 		return float64(runtime.NumGoroutine())
@@ -21,6 +22,12 @@ func (r *Registry) AddRuntime() {
 		return readUint("/gc/cycles/total:gc-cycles")
 	})
 	r.add(&gcPauses{bounds: []float64{0.00001, 0.0001, 0.0005, 0.001, 0.005, 0.01, 0.05, 0.1}})
+	// CPU used and the CPUs the process may use (ADR-0039), for CoordinatorBound's CPU
+	// condition: rate(process_cpu_seconds_total) / go_gomaxprocs.
+	r.CounterFunc("process_cpu_seconds_total", "CPU time used by this process, user plus system, in seconds.", processCPUSeconds)
+	r.Gauge("go_gomaxprocs", "CPUs the Go scheduler may use at once (GOMAXPROCS).", func() float64 {
+		return float64(runtime.GOMAXPROCS(0))
+	})
 }
 
 // AddBuildInfo registers kv_build_info{version,role} = 1 (M5, spec health-endpoints), the

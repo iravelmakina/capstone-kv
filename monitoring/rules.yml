@@ -118,6 +118,17 @@ groups:
         annotations:
           summary: "{{ $labels.shard }} is slow at the coordinator, not in the shard"
           description: "Read p99 above 12 ms at the coordinator while every replica answers within 8 ms: no scale-out (runbook: CoordinatorBound)."
+      # CPU: the coordinator using over 85% of the CPUs it may use (ADR-0039: CPU time used,
+      # user plus system, from the kernel), while the store has traffic.
+      - alert: CoordinatorBound
+        expr: |
+          rate(process_cpu_seconds_total{job="coordinator"}[2m]) / go_gomaxprocs{job="coordinator"} > 0.85
+            and on () sum(kv:shard_requests:rate2m) >= 100
+        for: 3m
+        labels: { severity: info, cause: cpu }
+        annotations:
+          summary: "The coordinator is using {{ $value | humanizePercentage }} of its CPUs"
+          description: "The coordinator's CPU, not a shard, limits the store: no scale-out (runbook: CoordinatorBound)."
       # Every shard below the scale-out edges for 10 minutes (a shard with no traffic counts
       # as below). The executor adds the rate guard and the cooldown. Not sent to Telegram.
       - alert: ScaleInLatencyOk

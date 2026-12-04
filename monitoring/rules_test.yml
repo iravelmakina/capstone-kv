@@ -338,6 +338,44 @@ tests:
         alertname: ScaleOutDue
         exp_alerts: []
 
+  # ADR-0039: the coordinator using 1.8 of its 2 CPUs (90%) under 200 requests/s:
+  # CoordinatorBound (cpu) after 3 minutes. At 1.2 of 2 (60%) nothing fires.
+  - interval: 15s
+    input_series:
+      - series: 'process_cpu_seconds_total{job="coordinator",instance="coordinator:9180"}'
+        values: "0.0 27.0 54.0 81.0 108.0 135.0 162.0 189.0 216.0 243.0 270.0 297.0 324.0 351.0 378.0 405.0 432.0 459.0 486.0 513.0 540.0 567.0 594.0 621.0 648.0 675.0 702.0 729.0 756.0 783.0 810.0 837.0 864.0 891.0 918.0 945.0 972.0 999.0 1026.0 1053.0 1080.0 1107.0 1134.0 1161.0 1188.0 1215.0 1242.0 1269.0 1296.0 1323.0 1350.0 1377.0 1404.0 1431.0 1458.0 1485.0 1512.0 1539.0 1566.0 1593.0 1620.0 1647.0 1674.0 1701.0 1728.0 1755.0 1782.0 1809.0 1836.0 1863.0 1890.0 1917.0 1944.0 1971.0 1998.0 2025.0 2052.0 2079.0 2106.0 2133.0 2160.0"
+      - series: 'go_gomaxprocs{job="coordinator",instance="coordinator:9180"}'
+        values: "2x80"
+      - series: 'kv_requests_total{op="read",code="200",shard="shard-1",principal="bench"}'
+        values: "0 3000 6000 9000 12000 15000 18000 21000 24000 27000 30000 33000 36000 39000 42000 45000 48000 51000 54000 57000 60000 63000 66000 69000 72000 75000 78000 81000 84000 87000 90000 93000 96000 99000 102000 105000 108000 111000 114000 117000 120000 123000 126000 129000 132000 135000 138000 141000 144000 147000 150000 153000 156000 159000 162000 165000 168000 171000 174000 177000 180000 183000 186000 189000 192000 195000 198000 201000 204000 207000 210000 213000 216000 219000 222000 225000 228000 231000 234000 237000 240000"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: CoordinatorBound
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: CoordinatorBound
+        exp_alerts:
+          - exp_labels: { severity: info, cause: cpu, job: coordinator, instance: "coordinator:9180" }
+            exp_annotations:
+              summary: "The coordinator is using 90% of its CPUs"
+              description: "The coordinator's CPU, not a shard, limits the store: no scale-out (runbook: CoordinatorBound)."
+
+  - interval: 15s
+    input_series:
+      - series: 'process_cpu_seconds_total{job="coordinator",instance="coordinator:9180"}'
+        values: "0.0 18.0 36.0 54.0 72.0 90.0 108.0 126.0 144.0 162.0 180.0 198.0 216.0 234.0 252.0 270.0 288.0 306.0 324.0 342.0 360.0 378.0 396.0 414.0 432.0 450.0 468.0 486.0 504.0 522.0 540.0 558.0 576.0 594.0 612.0 630.0 648.0 666.0 684.0 702.0 720.0 738.0 756.0 774.0 792.0 810.0 828.0 846.0 864.0 882.0 900.0 918.0 936.0 954.0 972.0 990.0 1008.0 1026.0 1044.0 1062.0 1080.0 1098.0 1116.0 1134.0 1152.0 1170.0 1188.0 1206.0 1224.0 1242.0 1260.0 1278.0 1296.0 1314.0 1332.0 1350.0 1368.0 1386.0 1404.0 1422.0 1440.0"
+      - series: 'go_gomaxprocs{job="coordinator",instance="coordinator:9180"}'
+        values: "2x80"
+      - series: 'kv_requests_total{op="read",code="200",shard="shard-1",principal="bench"}'
+        values: "0 3000 6000 9000 12000 15000 18000 21000 24000 27000 30000 33000 36000 39000 42000 45000 48000 51000 54000 57000 60000 63000 66000 69000 72000 75000 78000 81000 84000 87000 90000 93000 96000 99000 102000 105000 108000 111000 114000 117000 120000 123000 126000 129000 132000 135000 138000 141000 144000 147000 150000 153000 156000 159000 162000 165000 168000 171000 174000 177000 180000 183000 186000 189000 192000 195000 198000 201000 204000 207000 210000 213000 216000 219000 222000 225000 228000 231000 234000 237000 240000"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: CoordinatorBound
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: CoordinatorBound
+        exp_alerts: []
+
   # Slow at 1 request/s: below the 100 requests/s floor, nothing fires.
   - interval: 15s
     input_series:

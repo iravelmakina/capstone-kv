@@ -54,7 +54,7 @@ type Inputs struct {
 	Cluster          coordinator.ClusterState
 	ScaleOutDue      []string // shards with a firing ScaleOutDue (any trigger)
 	ScaleInOK        bool     // ScaleInLatencyOk is firing
-	CoordinatorBound []string // shards with a firing CoordinatorBound
+	CoordinatorBound []string // firing CoordinatorBound: "shard-1/read", "shard-2/write" or "cpu"
 	Rate             float64  // requests/s over the last 10 minutes, whole store
 	HoldsRecently    bool     // a write hold (transfer or cutover) ended within HoldWindow
 	Instances        int      // the extra set's running instances (0-3)

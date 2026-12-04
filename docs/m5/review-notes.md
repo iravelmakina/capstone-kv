@@ -242,3 +242,22 @@ Explained to the author in chat before the commit; she said "Yes, commit".
   it didn't come back in 2 full runs and 5 runs of the package alone; its name was lost
   (output cut). Recorded as intermittent under load, in code not touched here.
 
+## Task 10.2 and the CPU cause of CoordinatorBound (ADR-0039)
+
+Explained to the author in chat before the commit; she said "Yes, commit".
+
+- `internal/metrics/cpu_unix.go`: `processCPUSeconds()` = user + system time from
+  `syscall.Getrusage(RUSAGE_SELF)`; `cpu_other.go` returns 0 off Unix so other builds
+  compile. `AddRuntime` exports `process_cpu_seconds_total` (counter) and `go_gomaxprocs`
+  (gauge) on every process.
+- `TestProcessCPUSeconds`: one goroutine busy for 200 ms adds between 0.15 s and 1.5 × the
+  wall time. A mutation returning available CPU (GOMAXPROCS × elapsed, ADR-0037's mistake)
+  fails it (2.4 s over 0.2 s with 12 CPUs).
+- `monitoring/rules.yml`: `CoordinatorBound` `cause: cpu` = `rate(process_cpu_seconds_total
+  {job="coordinator"}[2m]) / go_gomaxprocs > 0.85` with the store at >= 100 req/s, for 3 min.
+  promtool: 90% fires at 6 min ("using 90% of its CPUs"), 60% doesn't; removing the
+  division fails both cases.
+- `internal/scale/executor.go`: `CoordinatorBound` alerts are named `shard/cause` or `cpu`
+  (the CPU alert has no shard); `TestCoordinatorBoundNamed`.
+- Runbook entry `CoordinatorBound`: the third cause and the query to check it.
+

@@ -182,7 +182,12 @@ func (e *Executor) gather(ctx context.Context) (Inputs, error) {
 		case "ScaleInLatencyOk":
 			in.ScaleInOK = true
 		case "CoordinatorBound":
-			in.CoordinatorBound = append(in.CoordinatorBound, a.Labels["shard"])
+			// "shard-1/read", or "cpu" for the coordinator's own CPU (ADR-0037, ADR-0039).
+			what := a.Labels["cause"]
+			if s := a.Labels["shard"]; s != "" {
+				what = s + "/" + what
+			}
+			in.CoordinatorBound = append(in.CoordinatorBound, what)
 		}
 	}
 	if in.Rate, err = e.Metrics.Scalar(ctx, rateQuery); err != nil {

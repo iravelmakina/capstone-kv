@@ -213,6 +213,24 @@ func TestExecutorCycle(t *testing.T) {
 	}
 }
 
+// ADR-0037/0039: a coordinator-bound store isn't scaled, and the decision names each cause,
+// the CPU one included (it has no shard label).
+func TestCoordinatorBoundNamed(t *testing.T) {
+	w := &world{cluster: twoSets(), rate: 3300}
+	w.alerts = []Alert{
+		{Name: "CoordinatorBound", Labels: map[string]string{"shard": "shard-1", "cause": "read"}},
+		{Name: "CoordinatorBound", Labels: map[string]string{"cause": "cpu"}},
+	}
+	e := &Executor{Metrics: w, Cluster: w, Capacity: w, Notifier: w, Now: func() time.Time { return t0 }}
+	d, err := e.Step(context.Background())
+	if err != nil || d.Action != None || !strings.Contains(d.Reason, "[shard-1/read cpu]") {
+		t.Fatalf("%+v %v", d, err)
+	}
+	if len(w.actions) != 0 {
+		t.Fatalf("acted: %v", w.actions)
+	}
+}
+
 // --- clients ------------------------------------------------------------------------------
 
 // The AWS CLI calls, exactly (ADR-0038): desired capacity 1 per group through
