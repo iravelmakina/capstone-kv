@@ -53,7 +53,7 @@
 
 - [ ] 8.1 Session 1: `make release`, `make up-app MONITORING=true BENCH=true`; smoke incl. `/version`; leader placement after a late node (or a node stopped and started), with a transfer through an approved proposal; calibration: target-rate steps on 2 sets with 64–128 threads, coordinator and leader p99 and coordinator CPU against rate into `docs/m5/benchmark.md`; stop for a new ADR if the coordinator saturates first or the thresholds don't sit between normal load and saturation
 - [x] 8.2 Session 1: one manual join and leave of shard-3 under load with the verifier; before/after keys, log bytes and request rate per shard from the dashboard into `docs/m5/rebalancing.md`; 5xx count, longest hold, verifier result
-- [ ] 8.3 Session 2: autoscaling on; a load step triggers scale-out, new nodes take traffic, load drop triggers scale-in; the decisions log and Telegram messages saved; agent proposals with one approved and executed; comparison runs (unthrottled A and B, 16 threads, on 2 and 3 sets)
+- [ ] 8.3 Session 2: autoscaling on; a load step triggers scale-out, new nodes take traffic, load drop triggers scale-in; the decisions log and Telegram messages saved; agent proposals with one approved and executed; comparison runs (unthrottled A and B, 16 threads, on 2 and 3 sets) — *session 2 (2026-12-05) did the scale-out/scale-in cycle and the comparison runs; still missing: Telegram messages (Alertmanager forward not running) and the agent proposals (need ANTHROPIC_API_KEY)*
 - [ ] 8.4 Session 3: gradual and spike profiles (`scripts/m5-bench.sh`), each from 2 sets with a reset between; session 4: sustained profile; latency, throughput, replica sets, live replicas and nodes over time exported before teardown; monitor disk before and after; comparison with the M2 baseline in `docs/m5/benchmark.md`
 - [ ] 8.5 Each session: evidence in `docs/m5/evidence/aws-*.txt` with account IDs as `<ACCOUNT_ID>`; `make down-app` by the author; `docs/m5/cost.md` with actual spend
 
@@ -63,7 +63,7 @@
 - [x] 10.2 Every process exports `process_cpu_seconds_total` (user + system from `getrusage`) and `go_gomaxprocs` (ADR-0039); `CoordinatorBound` gains `cause: cpu` (85% of GOMAXPROCS over 2 min, 3 min); tests and a promtool case
 - [x] 10.3 `kvscale`: capacity through `update-auto-scaling-group --desired-capacity`; no suspension, no protection removal; tests of the exact calls; `internal/scale` decision table without the read trigger
 - [x] 10.4 `infra/app.yaml`: `NewInstancesProtectedFromScaleIn: false` on the three groups; `make lint`
-- [ ] 10.5 Session 2: CPU profile of the coordinator under workload B (pprof on the metrics port) into `docs/m5/benchmark.md`; any change it suggests gets its own ADR
+- [x] 10.5 Session 2: CPU profile of the coordinator under workload B (pprof on the metrics port) into `docs/m5/benchmark.md`; any change it suggests gets its own ADR
 - [x] 10.6 `bench-profile` results: the header names the profile, not workloads and runs
 
 ## 9. Defense material
