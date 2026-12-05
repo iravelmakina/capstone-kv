@@ -16,6 +16,7 @@ import (
 	"log"
 	"log/slog"
 	"net/http"
+	"net/http/pprof"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -164,12 +165,7 @@ func main() {
 	}
 
 	api.Set(handler) // logs replayed: serve the real API from now on
-	metricsMux := http.NewServeMux()
-	metricsMux.Handle("GET /metrics", metricsHandler)
-	if sdHandler != nil {
-		metricsMux.Handle("GET /sd", sdHandler) // Prometheus finds the replicas here (ADR-0035)
-	}
-	metricsSrv := &http.Server{Addr: *metricsListen, Handler: metricsMux, ReadHeaderTimeout: 5 * time.Second}
+	metricsSrv := &http.Server{Addr: *metricsListen, Handler: newMetricsMux(metricsHandler, sdHandler), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		if err := metricsSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("metrics listener: %v", err)
@@ -200,4 +196,21 @@ func parsePairs(s string) map[string]string {
 		}
 	}
 	return m
+}
+
+// newMetricsMux serves the metrics port (ADR-0025): /metrics, /sd on the coordinator
+// (ADR-0035), and Go's profiler under /debug/pprof/ (ADR-0037: where the coordinator's CPU
+// goes). The port is open to the monitor only; reach it with SSM port forwarding.
+func newMetricsMux(metricsHandler, sdHandler http.Handler) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.Handle("GET /metrics", metricsHandler)
+	if sdHandler != nil {
+		mux.Handle("GET /sd", sdHandler) // Prometheus finds the replicas here (ADR-0035)
+	}
+	mux.HandleFunc("GET /debug/pprof/", pprof.Index) // heap, goroutine, allocs, ...
+	mux.HandleFunc("GET /debug/pprof/cmdline", pprof.Cmdline)
+	mux.HandleFunc("GET /debug/pprof/profile", pprof.Profile) // CPU, ?seconds=30
+	mux.HandleFunc("GET /debug/pprof/symbol", pprof.Symbol)
+	mux.HandleFunc("GET /debug/pprof/trace", pprof.Trace)
+	return mux
 }
