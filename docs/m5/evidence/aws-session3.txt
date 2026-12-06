@@ -157,5 +157,8 @@ time_utc  write_p99_ms(s1/s2/s3)  req_per_s  ring  nodes  replicas_up  coord_cpu
 Loki: 30 GB holds many sessions; Loki's 12 h retention bounds it anyway.
 
 == Teardown
-Author: Ctrl-C to kvscale, then make down-app (stack velmakina-kv-app deleted; the three
-shard-3 groups and their instances go with it).
+Author: Ctrl-C to kvscale, then make down-app at about 01:14: DELETE_IN_PROGRESS at 01:15:12
+(4 instances and the three shard-3 groups still going), then "velmakina-kv-app deleted"
+with shard-3's running instances deleted along with it (no scale-in protection, ADR-0038).
+Stacks left: velmakina-kv-network and velmakina-kv-artifacts (long-lived). Shortly after,
+the lab's session ended: read calls were refused with the lab's explicit deny.
