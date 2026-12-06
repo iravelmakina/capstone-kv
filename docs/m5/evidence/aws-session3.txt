@@ -1,0 +1,161 @@
+M5 lab session 3 — night of 2026-12-05/06 (times UTC; kvscale's own lines are in CET, +01:00)
+Run by Claude Code (Opus 5.5) on the author's go-ahead ("lets go"; later "go ahead with next
+steps all possible without my input"). The author restarted the lab and refreshed the
+credentials, ran `make alertmanager` and `make autoscale` in terminals, and ran
+`make down-app` (the auto-mode classifier doesn't let Claude Code delete the stack).
+Account ID masked as <ACCOUNT_ID>.
+
+== Deploy
+Release 26799f092462 (as in session 2, plus lab session 2's docs; already in S3).
+CONFIRM=yes make up-app MONITORING=true BENCH=true: change set 21 Add, 0 Modify, 0 Remove
+(reviewed before confirming); CREATE_COMPLETE at 22:21:00 (CloudTrail ExecuteChangeSet).
+Monitor disk before any load (SSM df -h on MonitorInstance):
+  /dev/nvme0n1p1   30G  3.1G   27G  11% /
+kvscale (`make autoscale`: capacity aws, autoscaling on, ops dir ops/) started by the author.
+
+== Gradual, first attempt (stopped: the data load triggered the scale-out)
+make bench-profile LOAD=gradual LOW=600 HIGH=1500 THREADS=96 (load 22:29:05, step 1 22:30:53)
+Loading 100,000 records with 96 unthrottled threads put write p99 at ~248 ms on both shards
+(22:30-22:32), so kvscale scaled out before the profile had started:
+  2026-12-05T23:32:38 launch: scale-out due for [shard-1/write] at 270 req/s
+  2026-12-05T23:34:32 join: shard-3 registered and serves: migrate its keys in
+The run was stopped after step 1 (SSM cancel + pkill -INT on the client); reset:
+  2026-12-05T23:46:00 leave: every shard below the thresholds for 10 minutes at 140 req/s
+  2026-12-05T23:46:32 stop: shard-3 is retired: stop its instances
+  2026-12-05T23:46:50 forget: shard-3 is retired and stopped: the coordinator forgets it
+(Session 2's launch had the same cause.) Fix: scripts/m5-bench.sh gains an 8th argument
+"keep" (make bench-profile ... KEEP_DATA=yes) that skips the load when the records are
+already in the store. Then 10 minutes on 2 sets with no load before the rerun.
+
+== Gradual, from 2 sets (make bench-profile LOAD=gradual LOW=600 HIGH=1500 THREADS=96 KEEP_DATA=yes)
+Client (go-ycsb, per step; failed requests logged 0 in every step):
+  step 1   600 ops/s 22:58:11  achieved 599.7   update p99 194 ms
+  step 2   825 ops/s 23:03:11  achieved 824.4   update p99 362 ms
+  step 3 1,050 ops/s 23:08:11  achieved 1,049.5 update p99 385 ms
+  step 4 1,275 ops/s 23:13:12  achieved 1,274.5 update p99 281 ms
+  step 5 1,500 ops/s 23:18:12  achieved 1,499.5 update p99 357 ms
+  step 6   600 ops/s 23:23:12  achieved 599.7   update p99 88 ms
+  saved to bench-results/26799f092462/20261205T232814Z-gradual.txt (also in S3)
+kvscale decisions:
+  2026-12-06T00:21:13 launch: scale-out due for [shard-2/write shard-1/write] at 1298 req/s
+  2026-12-06T00:23:07 join: shard-3 registered and serves: migrate its keys in
+  2026-12-06T00:43:07 leave: every shard below the thresholds for 10 minutes at 0 req/s
+  2026-12-06T00:43:39 stop: shard-3 is retired: stop its instances
+  2026-12-06T00:43:57 forget: shard-3 is retired and stopped: the coordinator forgets it
+Shard-2 first crossed the 50 ms edge at 23:07 (825 ops/s, 73 ms), but the 2-minute p99
+dipped back under it at 23:09-23:10 and 23:18, restarting ScaleOutDue's 3-minute window; it
+fired at about 23:21 (1,500 ops/s). Ring of 3 at 23:23-23:24, as the profile stepped back to
+600. The alertmanager port forward had timed out on inactivity, so these five decisions were
+logged but not delivered ("notify failed ... connection refused").
+
+== Spike, from 2 sets (make bench-profile LOAD=spike LOW=600 HIGH=1500 THREADS=96 KEEP_DATA=yes)
+Started 00:39:16, about 55 minutes after the forget (no shard-3 instances: groups at 0/0/0).
+The author restarted `make alertmanager`; Claude Code pinged it every minute to keep it open.
+Client (failed requests logged 0 in every step):
+  step 1   600 ops/s  5 min 00:39:18  achieved 599.7   update p99 22.6 ms  read p99 10.8 ms
+  step 2 1,500 ops/s 15 min 00:44:18  achieved 1,499.8 update p99 93.9 ms  read p99 14.8 ms
+  step 3   600 ops/s 10 min 00:59:18  achieved 599.8   update p99 20.0 ms  read p99 10.5 ms
+  saved to bench-results/26799f092462/20261206T010921Z-spike.txt (also in S3)
+kvscale decisions:
+  2026-12-06T01:47:39 launch: scale-out due for [shard-2/write] at 798 req/s
+  2026-12-06T01:49:49 join: shard-3 registered and serves: migrate its keys in
+Launch 3 min 21 s after the step to 1,500 (shard-2 at 133-172 ms from 00:46 on, never back
+under 50 ms); join 2 min 10 s later; ring of 3 at 00:50-00:51. No "notify failed" after the
+forward was restarted: both decisions reached Alertmanager (receiver telegram).
+The run ended at 01:09:19 with 3 sets; the scale-in was not waited for (the gradual run
+shows one, and the lab's time was running out).
+
+== Metrics over time (Prometheus query_range, step 60 s, exported before teardown)
+Columns: coordinator write p99 per shard (2-min window, ms), requests/s over all shards,
+ring shards, nodes, replicas up, coordinator process CPU (% of GOMAXPROCS). Idle minutes
+left out.
+time_utc  write_p99_ms(s1/s2/s3)  req_per_s  ring  nodes  replicas_up  coord_cpu_%
+22:30     248/243/-	393	2	3	6	7
+22:31     248/247/-	844	2	3	6	14
+22:32     247/249/-	738	2	3	6	15
+22:33     18/18/-	600	2	3	6	15
+22:34     18/18/-	600	2	3	6	14
+22:35     24/19/40	600	3	6	9	15
+22:36     21/19/20	597	3	6	9	15
+22:37     16/20/24	719	3	6	9	17
+22:38     17/20/25	724	3	6	9	17
+22:39     16/18/20	293	3	6	9	7
+22:46     -/-/-	0	3	6	9	0
+22:47     -/-/-	0	2	3	6	1     (forget at 22:46:50)
+22:59     14/16/-	229	2	3	6	6
+23:00     15/17/-	542	2	3	6	13
+23:01     21/26/-	600	2	3	6	15
+23:02     28/37/-	600	2	3	6	15
+23:03     19/18/-	600	2	3	6	15
+23:04     23/20/-	685	2	3	6	16
+23:05     27/25/-	802	2	3	6	19
+23:06     28/28/-	825	2	3	6	19
+23:07     39/73/-	825	2	3	6	19
+23:08     35/71/-	825	2	3	6	19
+23:09     28/30/-	908	2	3	6	21
+23:10     30/33/-	1026	2	3	6	23
+23:11     104/82/-	1050	2	3	6	23
+23:12     104/73/-	1050	2	3	6	23
+23:13     31/113/-	1050	2	3	6	23
+23:14     35/114/-	1133	2	3	6	25
+23:15     47/91/-	1250	2	3	6	27
+23:16     86/156/-	1275	2	3	6	27
+23:17     50/116/-	1275	2	3	6	27
+23:18     43/58/-	1275	2	3	6	27
+23:19     80/101/-	1358	2	3	6	29
+23:20     73/111/-	1475	2	3	6	30
+23:21     84/192/-	1500	2	3	6	31
+23:22     86/183/-	1501	2	3	6	31
+23:23     73/100/-	1500	2	6	9	31
+23:24     103/100/18	1162	3	6	9	25
+23:25     113/60/17	693	3	6	9	17
+23:26     15/16/16	600	3	6	9	14
+23:27     13/14/15	600	3	6	9	14
+23:28     13/14/15	600	3	6	9	14
+23:29     14/15/18	376	3	6	9	9
+23:30     19/27/40	62	3	6	9	2
+23:44     -/-/-	0	2	6	9	1     (leave 23:43:07, stop 23:43:39)
+23:45     -/-/-	0	2	3	6	1     (forget 23:43:57)
+00:40     16/17/-	192	2	3	6	5
+00:41     18/19/-	505	2	3	6	12
+00:42     18/19/-	600	2	3	6	15
+00:43     34/74/-	600	2	3	6	15
+00:44     32/74/-	600	2	3	6	15
+00:45     43/56/-	885	2	3	6	20
+00:46     80/133/-	1355	2	3	6	28
+00:47     94/145/-	1500	2	3	6	30
+00:48     71/116/-	1501	2	3	6	30
+00:49     82/172/-	1500	2	3	6	30
+00:50     83/140/-	1501	2	6	9	30
+00:51     68/227/43	1500	3	6	9	31
+00:52     49/235/49	1500	3	6	9	30
+00:53     30/30/132	1500	3	6	9	30
+00:54     28/33/148	1500	3	6	9	31
+00:55     29/47/110	1500	3	6	9	31
+00:56     31/46/102	1500	3	6	9	31
+00:57     30/45/75	1500	3	6	9	31
+00:58     29/35/105	1500	3	6	9	31
+00:59     28/32/83	1500	3	6	9	31
+01:00     27/38/44	1213	3	6	9	26
+01:01     20/29/37	744	3	6	9	18
+01:02     18/21/29	600	3	6	9	15
+01:03     16/16/19	600	3	6	9	15
+01:04     15/15/15	600	3	6	9	15
+01:05     14/14/17	600	3	6	9	15
+01:06     14/15/19	600	3	6	9	15
+01:07     18/19/26	600	3	6	9	15
+01:08     16/15/24	600	3	6	9	15
+01:09     13/13/18	600	3	6	9	15
+01:10     13/14/19	540	3	6	9	10
+(Nodes count instances: 3 base nodes, 6 with shard-3's three. Replicas up: 6 on 2 sets, 9 on 3.)
+
+== Monitor disk after (01:10, SSM on MonitorInstance)
+  /dev/nvme0n1p1   30G  3.6G   27G  12% /
+  /opt/kvmon (Prometheus, Loki, Alertmanager data)  473M
+  /var/lib/docker                                     2.0G
++0.5 GB in about 2 h 50 min with four load runs and every request's log line shipped to
+Loki: 30 GB holds many sessions; Loki's 12 h retention bounds it anyway.
+
+== Teardown
+Author: Ctrl-C to kvscale, then make down-app (stack velmakina-kv-app deleted; the three
+shard-3 groups and their instances go with it).

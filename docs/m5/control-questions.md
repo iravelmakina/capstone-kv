@@ -3,8 +3,8 @@
 > **Drafted with Claude Code** as defense prep (task 9.2). The author answers these orally
 > at the defense; this file is notes, not the author's own text. Numbers marked _local_ come
 > from the Docker cluster on the laptop (`docs/m5/rebalancing.md`,
-> `docs/m5/autoscaling-local.md`); the AWS numbers come from the lab sessions (group 8) and
-> are _to be filled_ until then.
+> `docs/m5/autoscaling-local.md`); the AWS numbers come from lab sessions 1–3 (group 8,
+> `docs/m5/evidence/`); what still waits for session 4 or a billed run is marked _to be filled_.
 
 ## 1. What metrics are best for autoscaling stateful vs stateless services?
 
@@ -43,7 +43,9 @@
   restart. A rate limit (2,000 records/s) bounds the copy's load. Only after every source
   cut over do the sources purge the moved keys (purge records, replicated).
 - **Measured** _(local)_: join in 10 s, leave in 10 s; 1,564 writes during the join, 0
-  failed, 0 lost. AWS: _to be filled_ (task 8.x).
+  failed, 0 lost. AWS (session 1, 600 ops/s of YCSB A): join in 27 s, leave in 23 s, 106
+  writes held, all within 0.5 s, 0 5xx, verifier writes all read back. Under autoscaling
+  (sessions 2–3): launch to join 1 min 54 s – 2 min 10 s, ring of 3 about 30 s later.
 
 ## 3. How does consistent hashing minimise data movement during rebalancing?
 
@@ -92,7 +94,9 @@
 - A set is added to the ring only once it serves (confirmed live leader) and removed only
   after its keys moved out and sources took them over (`leaving` → `retired`), so no key is
   ever without an owner. Its instances stop after it is retired.
-- **Measured** _(local)_: 0 errors in the verifier during both migrations; AWS: _to be filled_.
+- **Measured** _(local)_: 0 errors in the verifier during both migrations; AWS: 0 5xx and
+  every verifier write read back (session 1), and 0 failed requests in the gradual and spike
+  profiles, each with a join under 1,500 ops/s (session 3).
 
 ## 7. What actions does your ops agent propose, and why does execution sit behind human approval?
 
@@ -115,8 +119,16 @@
 - **M2 baseline** (2 shards, no replication, workload A): 1,804 ops/s, update p99 32.6 ms,
   read p99 6.2 ms. **M3** (3 replicas, W = 2): 1,542 ops/s (−14%), update p99 39 ms (+20%):
   the price of durability across zones.
-- **M5:** _to be filled from the AWS benchmark with autoscaling (task 8.x)_: gradual
-  increase, spike, sustained load; throughput, p99 and active nodes over time. Expected:
-  the ceiling rises with the third set (a third leader for writes), the price is the
-  migration's short hold and copy load while it joins, and time to scale (launch + boot +
-  ≥ 3 min of breach + the copy) during which a spike is served by two sets.
+- **M5, unthrottled (session 2):** workload A 1,493 ops/s on 2 sets, **1,832 on 3 sets
+  (+22.7%, M2's level with three-way replication on top)**, update p99 32 ms. Workload B
+  doesn't scale (3,048 → 3,000): the coordinator is the bottleneck, and since M4 the
+  per-request log line costs about half a core of it.
+- **M5 under profiles with autoscaling (session 3,** `docs/m5/benchmark.md`**):** every
+  step held its rate with 0 failed requests. The spike (600 → 1,500 ops/s) had 2 sets for
+  5.5 minutes (write p99 up to 172 ms on shard-2), then 3 sets; shard-1 and shard-2 fell to
+  28–47 ms, while shard-3 itself stayed slow under that load (75–148 ms, open). The gradual
+  profile hovered around the edge, so the scale-out came 14 minutes after the first breach.
+- **Won:** write throughput with a third set; no errors through scale-out and scale-in.
+  **Lost:** reads (coordinator-bound, below M3); reaction time (3 min of breach + ≈ 2 min to
+  join), during which a spike is served by two sets; the migration's brief spike on a source
+  (shard-2 at 227–235 ms for a minute). Sustained load: _to be filled_ (session 4).

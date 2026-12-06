@@ -1,9 +1,10 @@
 # M5 benchmark: calibration, comparison runs and the coordinator's profile
 
-> Written by Claude Code from lab sessions 1 (2026-12-03) and 2 (2026-12-05), raw output in
-> [`evidence/aws-session1.txt`](evidence/aws-session1.txt) and
-> [`evidence/aws-session2.txt`](evidence/aws-session2.txt) and `bench-results/` (also in S3).
-> The load profiles with autoscaling (gradual, spike, sustained; task 8.4) are still to run.
+> Written by Claude Code from lab sessions 1 (2026-12-03), 2 (2026-12-05) and 3 (night of
+> 2026-12-05/06), raw output in [`evidence/aws-session1.txt`](evidence/aws-session1.txt),
+> [`evidence/aws-session2.txt`](evidence/aws-session2.txt),
+> [`evidence/aws-session3.txt`](evidence/aws-session3.txt) and `bench-results/` (also in S3).
+> The sustained profile (task 8.4, session 4) is still to run.
 
 **Setup:** nodes A–C on t3.small, each with one replica of shard-1 and one of shard-2;
 coordinator t3.medium; all in unlimited credit mode; W = 2, R = 2; 100,000 records of
@@ -79,3 +80,59 @@ at 1,500 ops/s, shard-1 and shard-2 fell from 102 / 190 ms to 32–40 ms write p
 shard-3 itself stayed at 165–217 ms (open: hot keys moved to it, or its fresh volumes'
 lazy loading). Client over the whole step (2 sets for 4 minutes, then 3): 1,500.0 ops/s,
 update p99 137 ms, read p99 29 ms, 0 failed.
+
+## Load profiles with autoscaling (session 3, task 8.4)
+
+YCSB A, 96 threads, `scripts/m5-bench.sh` with the records already loaded (`KEEP_DATA=yes`:
+loading them with 96 unthrottled threads breaches the write edge on its own, which is what
+launched shard-3 in session 2 and in session 3's first attempt). Each profile starts from
+2 sets, with no shard-3 instances and at least 10 minutes without load. Server-side write
+p99 is the coordinator's per shard (2-minute window), from the minute-by-minute export.
+
+**Gradual** (600 → 1,500 ops/s in 5-minute steps, then 600):
+
+| Step (UTC) | Target | Write p99, shard-1 / shard-2 / shard-3 | Sets |
+| --- | ---: | --- | ---: |
+| 22:58 | 600 | 15–28 / 17–37 ms | 2 |
+| 23:03 | 825 | 19–39 / 18–73 ms | 2 |
+| 23:08 | 1,050 | 28–104 / 30–113 ms | 2 |
+| 23:13 | 1,275 | 35–86 / 58–156 ms | 2 |
+| 23:18 | 1,500 | 73–86 / 101–192 ms | 2 → 3 (launch 23:21:13, join 23:23:07) |
+| 23:23 | 600 | 13–15 / 14–16 / 15–18 ms (after 23:26) | 3 |
+
+**Spike** (600 for 5 min, 1,500 for 15 min, 600 for 10 min):
+
+| Step (UTC) | Target | Write p99, shard-1 / shard-2 / shard-3 | Sets |
+| --- | ---: | --- | ---: |
+| 00:39 | 600 | 16–34 / 17–74 ms | 2 |
+| 00:44 | 1,500, before the join | 71–94 / 116–172 ms | 2 (launch 00:47:39, join 00:49:49) |
+| 00:53 | 1,500, with 3 sets | 28–31 / 30–47 / 75–148 ms | 3 |
+| 00:59 | 600 | 13–18 / 13–19 / 15–26 ms (after 01:02) | 3 |
+
+Every step of both profiles held its target rate (within 0.1%), with 0 failed requests.
+Client update p99 over the spike's steps: 22.6, 93.9 and 20.0 ms.
+
+- **Reaction time depends on the load's shape.** The spike breached hard and stayed over
+  50 ms, so `ScaleOutDue` fired after 3 minutes and the third set was serving 6 minutes after
+  the step. The gradual profile's p99 hovered around the edge at 825–1,275 ops/s, dipping
+  under it often enough to restart the 3-minute window: the launch came 14 minutes after the
+  first breach, as the profile was about to step down. This is the trade-off ADR-0032
+  accepts (no scale-out on a brief breach); a profile with steps shorter than about 10
+  minutes outruns it.
+- **Join time is steady:** launch to join took 1 min 54 s (session 2), 1 min 54 s and 2 min
+  10 s (session 3); the ring had 3 shards about 30 s after the join.
+- **Shard-3 is slow under high load, again.** At 1,500 ops/s shard-1 and shard-2 fell to
+  28–47 ms with a third set, but shard-3 itself ran at 75–148 ms (session 2: 165–217 ms). At
+  600 ops/s it is as fast as the others (15–26 ms). Its keys come from both old shards, so a
+  hot zipfian key range landing on it, or its fresh volumes' lazy loading, would both fit;
+  which one it is stays open.
+- **The migration itself costs a little:** while shard-3's keys moved in (00:51–00:52),
+  shard-2's write p99 rose to 227–235 ms before falling to 30 ms.
+- **Scale-in** came 13 minutes after the gradual profile's load stopped (23:30; the rule
+  wants 10 minutes below the thresholds), leave → forget in 50 s, as in session 2.
+
+**Against M2's baseline** (2 shards, no replicas: 1,804 ops/s unthrottled, update p99
+32.6 ms at 16 threads): with three-way replication, 2 sets breach the write edge from about
+825–1,050 ops/s of throttled 96-thread load, and 3 sets hold 1,500 ops/s with two of three
+shards back under 50 ms. The comparison runs above put 3 sets at M2's throughput (1,832
+against 1,804 ops/s), so the third set buys back what replication costs.
