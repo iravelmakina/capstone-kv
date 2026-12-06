@@ -28,14 +28,22 @@ make alertmanager                          # optional: proposals reach the chat
 make autoscale-local AUTOSCALE=no          # kvscale executes approvals, decides nothing itself
 ```
 
-1. **A proposal that is approved and executed**: make two leaders share a node, e.g.
-   `curl -X POST -H "Authorization: Bearer $(cat secrets/ops.key)" localhost:8080/v1/admin/shards/shard-2/leader -d '{"to":"2b"}'`
-   when shard-1's leader is `1b`; wait for `LeadersColocated`; `make ops-agent`; expect
-   `transfer_leader`; `make ops-approve ID=p-…`; kvscale's log shows `executed`.
-2. **A proposal refused by a guard**: generate load (`KV_API_KEY=$(cat secrets/ops.key) scripts/local-load.sh 64 300`) until
-   `ScaleOutDue` fires, `make ops-agent` (expect `scale_up`, blocker `off`), then stop one
-   replica (`docker compose stop r1c`) before approving: `make ops-approve` or kvscale
-   refuses it because a replica is down.
+1. **A proposal that is approved and executed**: generate load
+   (`KV_API_KEY=$(cat secrets/ops.key) scripts/local-load.sh 64 300`) until `ScaleOutDue`
+   fires; `make ops-agent`; expect `scale_up` (blocker `off`: kvscale runs with
+   `AUTOSCALE=no`); `make ops-approve ID=p-…`; kvscale's log shows `executed` and starts
+   Compose's shard-3.
+2. **A proposal refused by a guard**: the same, but stop one replica
+   (`docker compose stop r1c`) before approving: `make ops-approve` or kvscale refuses it
+   because a replica is down.
+
+**Not on the local cluster:** `transfer_leader` for colocated leaders. Locally every
+replica is its own container and counts as its own node (`kv_node_leaders` lists `r1a`,
+`r2a`, …), so two leaders never share a node and `LeadersColocated` can't fire (checked
+2026-12-06: shard-1's leader `1a` and shard-2's moved to `2a`, `kv_leaders_colocated`
+stayed 0). That proposal needs the AWS stack, where nodes A–C hold one replica of each
+set (task 8.1), and is covered locally only by the evaluation set's
+`04-colocated-leaders`.
 3. **The evaluation set**: `make ops-eval` prints one line per situation and the pass rate.
 
 ## Transcript
