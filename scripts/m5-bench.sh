@@ -2,7 +2,7 @@
 # M5 load profiles on the benchmark client (spec load-testing, ADR-0032), started through
 # SSM by `make bench-profile`, like bench.sh by `make bench-aws`:
 #
-#   m5-bench.sh <bucket> <bench-version> <coordinator-url> <profile> <low> <high> [threads]
+#   m5-bench.sh <bucket> <bench-version> <coordinator-url> <profile> <low> <high> [threads] [load|keep]
 #
 # YCSB workload A, throttled to a target rate (go-ycsb's `target`, ops/s over all threads):
 #   calibrate  2 sets, autoscaling off: from <low> up in steps of <low>, 3 min each, to <high>
@@ -20,7 +20,7 @@
 # the monitor (the dashboard, kvscale's log), keyed by these start times.
 set -uo pipefail
 
-BUCKET=$1 VERSION=$2 URL=$3 PROFILE=$4 LOW=$5 HIGH=$6 THREADS=${7:-96}
+BUCKET=$1 VERSION=$2 URL=$3 PROFILE=$4 LOW=$5 HIGH=$6 THREADS=${7:-96} DATA=${8:-load}
 REGION=us-east-1
 WORK=${KVBENCH_DIR:-/opt/kvbench}   # KVBENCH_DIR: a local trial run
 
@@ -49,8 +49,15 @@ step() {
 }
 
 echo "== profile $PROFILE, low $LOW, high $HIGH ops/s, $THREADS threads, url $URL"
-echo "== load ($(date -u +%FT%TZ))"
-./kvbench load "${COMMON[@]}" -P workloads/workloada > out/load.txt 2>&1 || { tail -n 15 out/load.txt; exit 1; }
+# keep: the records are already in the store (an earlier run loaded them). Loading them
+# again runs 96 unthrottled threads for about 2 minutes, which by itself breaches the write
+# edge and makes the autoscaler scale out before the profile starts (lab session 3).
+if [ "$DATA" = keep ]; then
+  echo "== load skipped: the records are already in the store"
+else
+  echo "== load ($(date -u +%FT%TZ))"
+  ./kvbench load "${COMMON[@]}" -P workloads/workloada > out/load.txt 2>&1 || { tail -n 15 out/load.txt; exit 1; }
+fi
 
 case $PROFILE in
   calibrate) for ((r = LOW; r <= HIGH; r += LOW)); do step "$r" 180; done ;;

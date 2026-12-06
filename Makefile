@@ -450,9 +450,9 @@ bench-aws:       ## YCSB A and B on the client in AWS (app stack up with BENCH=t
 # LOAD=calibrate|gradual|spike|sustained (not PROFILE: that is the AWS CLI profile), LOW = the M4 rate, HIGH >= 2x the rate at which
 # calibration crossed a threshold (ops/s). Run make autoscale in another terminal (except for
 # calibrate: AUTOSCALE=no). Results like bench-aws's, labelled with the profile.
-bench-profile:   ## M5: a load profile on the AWS client (LOAD= LOW= HIGH= [THREADS=96])
+bench-profile:   ## M5: a load profile on the AWS client (LOAD= LOW= HIGH= [THREADS=96] [KEEP_DATA=yes])
 	@test -n "$(LOAD)" -a -n "$(LOW)" -a -n "$(HIGH)" || { echo "LOAD=calibrate|gradual|spike|sustained LOW=<ops/s> HIGH=<ops/s>"; exit 1; }
-	$(MAKE) bench-aws BENCH_SCRIPT=m5-bench.sh BENCH_ARGS="$(LOAD) $(LOW) $(HIGH) $(or $(THREADS),96)" \
+	$(MAKE) bench-aws BENCH_SCRIPT=m5-bench.sh BENCH_ARGS="$(LOAD) $(LOW) $(HIGH) $(or $(THREADS),96) $(if $(filter yes,$(KEEP_DATA)),keep,load)" \
 	  BENCH_DESC="profile $(LOAD), $(LOW)-$(HIGH) ops/s, $(or $(THREADS),96) threads" LABEL=$(LOAD)
 
 app-url:         ## print the coordinator URL of the running app stack
