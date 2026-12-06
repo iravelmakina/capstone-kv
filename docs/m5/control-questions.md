@@ -131,4 +131,6 @@
 - **Won:** write throughput with a third set; no errors through scale-out and scale-in.
   **Lost:** reads (coordinator-bound, below M3); reaction time (3 min of breach + ≈ 2 min to
   join), during which a spike is served by two sets; the migration's brief spike on a source
-  (shard-2 at 227–235 ms for a minute). Sustained load: _to be filled_ (session 4).
+  (shard-2 at 227–235 ms for a minute). **Sustained** (session 4, 1,500 ops/s for 30 min):
+  0 failed requests, but 3 sets (the maximum) didn't bring any shard back under 50 ms on a
+  fresh deploy (40–383 ms write p99), and kvscale doesn't report that it is capped.

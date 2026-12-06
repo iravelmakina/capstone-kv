@@ -1,10 +1,11 @@
 # M5 benchmark: calibration, comparison runs and the coordinator's profile
 
-> Written by Claude Code from lab sessions 1 (2026-12-03), 2 (2026-12-05) and 3 (night of
-> 2026-12-05/06), raw output in [`evidence/aws-session1.txt`](evidence/aws-session1.txt),
+> Written by Claude Code from lab sessions 1 (2026-12-03), 2 (2026-12-05), 3 (night of
+> 2026-12-05/06) and 4 (2026-12-06), raw output in
+> [`evidence/aws-session1.txt`](evidence/aws-session1.txt),
 > [`evidence/aws-session2.txt`](evidence/aws-session2.txt),
-> [`evidence/aws-session3.txt`](evidence/aws-session3.txt) and `bench-results/` (also in S3).
-> The sustained profile (task 8.4, session 4) is still to run.
+> [`evidence/aws-session3.txt`](evidence/aws-session3.txt),
+> [`evidence/aws-session4.txt`](evidence/aws-session4.txt) and `bench-results/` (also in S3).
 
 **Setup:** nodes A–C on t3.small, each with one replica of shard-1 and one of shard-2;
 coordinator t3.medium; all in unlimited credit mode; W = 2, R = 2; 100,000 records of
@@ -136,3 +137,34 @@ Client update p99 over the spike's steps: 22.6, 93.9 and 20.0 ms.
 825–1,050 ops/s of throttled 96-thread load, and 3 sets hold 1,500 ops/s with two of three
 shards back under 50 ms. The comparison runs above put 3 sets at M2's throughput (1,832
 against 1,804 ops/s), so the third set buys back what replication costs.
+
+## Sustained load (session 4, task 8.4)
+
+1,500 ops/s of YCSB A for 30 minutes, 96 threads, from 2 sets on a fresh deploy. The
+records were loaded first with autoscaling off, and kvscale was started only once the
+load's breach had cleared.
+
+| Period (UTC) | Sets | Write p99, shard-1 / shard-2 / shard-3 |
+| --- | ---: | --- |
+| 01:33–01:36 | 2 (launch 01:33:49) | 118–128 / 343–358 ms |
+| 01:39–02:00 | 3 (join 01:36:31) | 40–108 / 97–272 / 171–383 ms |
+
+Client over the 30 minutes: 1,500.0 ops/s, update p99 207 ms, read p99 21.6 ms, 0 failed
+requests. Scale-in 13 minutes after the load stopped (leave 02:15:27, forget 02:16:18).
+
+- **1,500 ops/s held for half an hour is more than 3 sets carry here.** The third set
+  helped shard-1 (from about 120 ms to 40–108 ms) and shard-2 (from about 350 ms to 97–272 ms), but no shard
+  got back under 50 ms, and shard-3 was the slowest throughout. `ScaleOutDue` kept firing
+  with kvscale at its maximum of 3 sets (ADR-0035). kvscale logged only "3 sets; latency
+  not below the thresholds", so nothing tells the operator that the autoscaler is capped
+  while the store is still over its target. That is a gap (an alert or a decision reason
+  for "scale-out due at the maximum"), for its own ADR, not changed here.
+- **Fresh instances were slower everywhere.** Every node in this run was minutes old; in
+  session 3 the base nodes had run for about 2.5 hours before the spike. At the same rate on
+  2 sets, this session's write p99 was 118–128 / 343–358 ms against session 3's 71–94 /
+  116–172 ms, and on 3 sets two to five times session 3's. That points the same way as shard-3's
+  slowness in sessions 2–3 (a new instance is slow at first: its volumes, its page cache),
+  but one session doesn't separate that from day-to-day variation in the lab's hardware. It
+  stays open; a warm-up before joining is what an ADR would weigh.
+- **Join took 2 min 42 s** (sessions 2–3: 1 min 54 s to 2 min 10 s), on a lab that had just
+  been started.

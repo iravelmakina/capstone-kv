@@ -1,0 +1,106 @@
+M5 lab session 4 — 2026-12-06 (times UTC; kvscale's own lines are in CET, +01:00)
+Run by Claude Code (Opus 5.5) on the author's instructions ("let's start with second",
+then "call all cmds by yourself"): this time Claude Code also ran `make alertmanager`,
+`make autoscale` and `make down-app`. The author started the lab and refreshed the
+credentials. Account ID masked as <ACCOUNT_ID>.
+
+== Before deploying (01:21)
+Session 3's leftovers: none. describe-instances: 0 instances; no velmakina Auto Scaling
+groups; stacks velmakina-kv-network and velmakina-kv-artifacts only.
+
+== Deploy
+CONFIRM=yes make up-app VERSION=779a19b34e06 MONITORING=true BENCH=true (01:21:56):
+change set 21 Add, 0 Modify, 0 Remove; CREATE_COMPLETE 01:23:34.
+make smoke-aws VERSION=779a19b34e06: first try "FAIL coordinator not ready" (inside the
+3-minute first-leader wait, ADR-0036); retried at 01:25: create table, CREATE, READ,
+EXISTS, DELETE, READ/EXISTS after delete all ok; SSM status: Success.
+Prometheus: coordinator 1 up, replica 6 up (http_sd), probe 1 up, prometheus 1 up.
+Monitor disk before any load:
+  /dev/nvme0n1p1   30G  3.1G   27G  11% /
+
+== Data load, autoscaling off
+make bench-profile LOAD=calibrate LOW=1 HIGH=0 (calibrate with no steps: only the load),
+01:25:42-01:27:34; write p99 about 250 ms on both shards while loading. `make alertmanager`
+(the first forward accepted connections but answered nothing; restarted, then healthy;
+pinged every 50 s). Waited until ScaleOutDue was neither pending nor firing and the request
+rate was 0, then `make autoscale` at 01:29:48: "2 sets; no scale-out condition".
+Also found and stopped: session 3's kvscale, still running in a terminal tab and polling
+session 3's deleted coordinator (3.218.244.79): every step failed at "cluster state", so it
+took no action; stopped with SIGINT at 01:30:45.
+
+== Sustained (make bench-profile LOAD=sustained LOW=600 HIGH=1500 THREADS=96 KEEP_DATA=yes)
+Client: step 1 1,500 ops/s for 1,800 s, start 01:30:27, done 02:00:27:
+  TOTAL  OPS 1,500.0, p99 151 ms, p99.9 353 ms
+  UPDATE OPS 749.7, avg 21.6 ms, p99 207 ms, p99.9 400 ms
+  READ   OPS 750.3, avg 4.0 ms, p99 21.6 ms, p99.9 137 ms
+  failed requests logged: 0
+  saved to bench-results/23a1d0d4c6f6/20261206T020030Z-sustained.txt (also in S3)
+kvscale decisions (no "notify failed" in this session: all reached Alertmanager):
+  2026-12-06T02:33:49 launch: scale-out due for [shard-2/write shard-1/write] at 667 req/s
+  2026-12-06T02:36:31 join: shard-3 registered and serves: migrate its keys in
+  2026-12-06T03:15:27 leave: every shard below the thresholds for 10 minutes at 0 req/s
+  2026-12-06T03:16:00 stop: shard-3 is retired: stop its instances
+  2026-12-06T03:16:18 forget: shard-3 is retired and stopped: the coordinator forgets it
+Launch 3 min 22 s into the run; join 2 min 42 s after the launch (sessions 2-3: 1 min 54 s
+to 2 min 10 s); ring of 3 at 01:37. With 3 sets the write p99 stayed above 50 ms on every
+shard for the rest of the run and ScaleOutDue kept firing; kvscale was at its maximum of 3
+sets (ADR-0035) and logged "3 sets; latency not below the thresholds for 10 minutes yet"
+every 15 s, without saying that it could not add capacity.
+Scale-in 13 minutes after the load stopped (02:02): leave 02:15:27, stop 02:16:00, forget
+02:16:18 (groups to 0 through update-auto-scaling-group).
+
+== Metrics over time (Prometheus query_range, step 60 s, exported before teardown)
+Columns as in session 3: coordinator write p99 per shard (2-min window, ms), requests/s,
+ring shards, nodes, replicas up, coordinator process CPU (% of GOMAXPROCS).
+time_utc  write_p99_ms(s1/s2/s3)  req_per_s  ring  nodes  replicas_up  coord_cpu_%
+01:26     247/245/-	98	2	3	6	2
+01:27     249/249/-	549	2	3	6	9
+01:28     250/312/-	732	2	3	6	12
+01:29     324/360/-	263	2	3	6	4
+01:30     -/-/-	0	2	3	6	0
+01:31     71/111/-	359	2	3	6	8
+01:32     108/261/-	1127	2	3	6	24
+01:33     119/344/-	1501	2	3	6	30
+01:34     128/358/-	1501	2	3	6	30
+01:35     118/356/-	1501	2	3	6	30
+01:36     198/343/-	1501	2	5	8	30
+01:37     225/335/113	1502	3	6	9	31
+01:38     165/246/217	1491	3	6	9	31
+01:39     47/255/181	1501	3	6	9	31
+01:40     40/272/213	1501	3	6	9	31
+01:41     91/219/244	1501	3	6	9	31
+01:42     104/222/216	1501	3	6	9	31
+01:43     94/159/231	1500	3	6	9	31
+01:44     95/118/285	1501	3	6	9	31
+01:45     73/160/210	1500	3	6	9	31
+01:46     78/177/301	1501	3	6	9	31
+01:47     69/117/383	1501	3	6	9	31
+01:48     59/97/295	1501	3	6	9	31
+01:49     104/104/253	1501	3	6	9	31
+01:50     108/203/239	1500	3	6	9	31
+01:51     70/232/206	1500	3	6	9	31
+01:52     78/230/171	1502	3	6	9	31
+01:53     75/209/210	1501	3	6	9	31
+01:54     55/158/226	1501	3	6	9	31
+01:55     60/157/223	1501	3	6	9	31
+01:56     84/106/352	1501	3	6	9	31
+01:57     84/108/355	1501	3	6	9	31
+01:58     74/103/234	1501	3	6	9	31
+01:59     55/145/243	1501	3	6	9	31
+02:00     69/189/222	1502	3	6	9	31
+02:01     105/189/481	1136	3	6	9	23
+02:02     136/211/701	353	3	6	9	7
+02:16     -/-/-	0	2	6	9	1
+(02:03-02:15: no requests, ring 3; leave at 02:15:27.)
+
+== Monitor disk after (02:16, SSM on MonitorInstance)
+  /dev/nvme0n1p1   30G  3.3G   27G  11% /
+  /opt/kvmon (Prometheus, Loki, Alertmanager data)  220M
+  /var/lib/docker                                     2.0G
++0.2 GB in a session of about 55 minutes with a 30-minute run at 1,500 ops/s.
+
+== Teardown (Claude Code, on the author's "call all cmds by yourself")
+kvscale stopped; make down-app: "velmakina-kv-app deleted" at 02:19:12 (the last shard-3
+instance, already being terminated by its group, went with it). Afterwards: 0 instances,
+no velmakina Auto Scaling groups; stacks velmakina-kv-artifacts and velmakina-kv-network.
+Cost Explorer had not billed 2026-12-06 yet.

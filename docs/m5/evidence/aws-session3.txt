@@ -6,8 +6,9 @@ credentials, ran `make alertmanager` and `make autoscale` in terminals, and ran
 Account ID masked as <ACCOUNT_ID>.
 
 == Deploy
-Release 26799f092462 (as in session 2, plus lab session 2's docs; already in S3).
-CONFIRM=yes make up-app MONITORING=true BENCH=true: change set 21 Add, 0 Modify, 0 Remove
+App release 779a19b34e06 (session 2's; no code changed since, only docs); the benchmark
+bundle (kvbench, workloads, m5-bench.sh) uploaded under bench/26799f092462 by bench-profile.
+CONFIRM=yes make up-app VERSION=779a19b34e06 MONITORING=true BENCH=true: change set 21 Add, 0 Modify, 0 Remove
 (reviewed before confirming); CREATE_COMPLETE at 22:21:00 (CloudTrail ExecuteChangeSet).
 Monitor disk before any load (SSM df -h on MonitorInstance):
   /dev/nvme0n1p1   30G  3.1G   27G  11% /
