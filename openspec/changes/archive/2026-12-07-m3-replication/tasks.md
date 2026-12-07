@@ -4,7 +4,7 @@
 
 ## 1. Spec gate
 
-- [ ] 1.1 After the M2 defense: `openspec archive m2-sharding`, committed on its own
+- [x] 1.1 After the M2 defense: `openspec archive m2-sharding`, committed on its own — *2026-12-07, commit 4865fc4*
 - [x] 1.2 AI design review of the M3 spec and ADRs 0020–0023 from a fresh session; transcript and verdicts in `docs/m3/ai-review.md`; ADRs, design and specs revised per the agreed verdicts
 - [x] 1.3 Author reviews proposal, design, specs and ADRs 0020–0023; sets them to `Accepted` in chat
 - [x] 1.4 `openspec validate m3-replication --strict` passes
