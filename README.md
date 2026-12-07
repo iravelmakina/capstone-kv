@@ -5,8 +5,8 @@ Architectures course (2026/27), in the AWS Academy sandbox. Course brief:
 [`docs/course/capstone-brief.md`](docs/course/capstone-brief.md).
 
 **Current milestone: M3 — durability with replication.** Spec: OpenSpec change
-[`m3-replication`](openspec/changes/m3-replication/proposal.md), built on M2's
-[`m2-sharding`](openspec/changes/m2-sharding/proposal.md) (archived after its defense, task 1.1). M1 is
+[`m3-replication`](openspec/changes/archive/2026-12-07-m3-replication/proposal.md), built on M2's
+[`m2-sharding`](openspec/changes/archive/2026-12-07-m2-sharding/proposal.md) (both archived after their defenses). M1 is
 archived in [`openspec/changes/archive/`](openspec/changes/archive/), its requirements are the
 base in [`openspec/specs/`](openspec/specs/). Decisions: [`docs/adr/`](docs/adr/) (numbering starts
 at 0002: ADR-0001 belonged to lab 1, outside this repo).
@@ -140,8 +140,9 @@ image, updates keep it. Upgrading replaces every instance and the replicas' data
 | Performance | `make up-app BENCH=true && make bench-aws && make down-app`, or the **benchmark** workflow; variants: `make up-app BENCH=true W=1` then `make bench-aws WORKLOADS=a LABEL=w1` |
 
 The scenarios each check must satisfy are in the
-[M3 specs](openspec/changes/m3-replication/specs/) and the
-[M2 specs](openspec/changes/m2-sharding/specs/).
+[M3 specs](openspec/changes/archive/2026-12-07-m3-replication/specs/) and the
+[M2 specs](openspec/changes/archive/2026-12-07-m2-sharding/specs/), now merged into
+[`openspec/specs/`](openspec/specs/).
 
 ## What changed since M2
 
