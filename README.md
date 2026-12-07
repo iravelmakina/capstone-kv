@@ -6,8 +6,8 @@ Architectures course (2026/27), in the AWS Academy sandbox. Course brief:
 
 **Current milestone: M4 — monitoring and handling failures.** Spec: OpenSpec change
 [`m4-monitoring`](openspec/changes/m4-monitoring/proposal.md), built on M3's
-[`m3-replication`](openspec/changes/m3-replication/proposal.md) and M2's
-[`m2-sharding`](openspec/changes/m2-sharding/proposal.md) (each archived after its defense). M1 is
+[`m3-replication`](openspec/changes/archive/2026-12-07-m3-replication/proposal.md) and M2's
+[`m2-sharding`](openspec/changes/archive/2026-12-07-m2-sharding/proposal.md) (each archived after its defense). M1 is
 archived in [`openspec/changes/archive/`](openspec/changes/archive/), its requirements are the
 base in [`openspec/specs/`](openspec/specs/). Decisions: [`docs/adr/`](docs/adr/) (numbering starts
 at 0002: ADR-0001 belonged to lab 1, outside this repo).
@@ -191,8 +191,9 @@ image, updates keep it. Upgrading replaces every instance and the replicas' data
 
 The scenarios each check must satisfy are in the
 [M4 specs](openspec/changes/m4-monitoring/specs/), the
-[M3 specs](openspec/changes/m3-replication/specs/) and the
-[M2 specs](openspec/changes/m2-sharding/specs/).
+[M3 specs](openspec/changes/archive/2026-12-07-m3-replication/specs/) and the
+[M2 specs](openspec/changes/archive/2026-12-07-m2-sharding/specs/), now merged into
+[`openspec/specs/`](openspec/specs/).
 
 ## What changed since M3
 
