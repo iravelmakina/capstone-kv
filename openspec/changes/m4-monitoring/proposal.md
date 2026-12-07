@@ -56,7 +56,10 @@ last-write-wins, and opens the store to AI agents through an MCP server with cle
 
 - `kv-api` (M2) and `replication` (M3): writes carry a timestamp, a superseded write is
   reported as such, and every request needs a key. Written as new requirements in the
-  capabilities above, since the M2 and M3 changes aren't archived yet.
+  capabilities above, since the M2 and M3 changes weren't archived yet; after their
+  archive (2026-12-07), MODIFIED deltas bring the M2 and M3 requirements that said
+  otherwise in line (task 9.6): `kv-api` table registration and item operations,
+  `replication` log records and write commit.
 
 ## Non-Goals
 
