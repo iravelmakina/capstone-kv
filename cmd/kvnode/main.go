@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/iravelmakina/capstone-kv/internal/auth"
+	"github.com/iravelmakina/capstone-kv/internal/cache"
 	"github.com/iravelmakina/capstone-kv/internal/coordinator"
 	"github.com/iravelmakina/capstone-kv/internal/health"
 	"github.com/iravelmakina/capstone-kv/internal/ring"
@@ -73,6 +74,9 @@ func main() {
 	timeout := flag.Duration("heartbeat-timeout", envDuration("KV_HEARTBEAT_TIMEOUT", 15*time.Second), "silence after which a replica is unavailable")
 	migRate := flag.Int("migration-rate", envInt("KV_MIGRATION_RATE", 2000), "records a migration copies per second, at most (ADR-0033)")
 	firstWait := flag.Duration("first-leader-wait", envDuration("KV_FIRST_LEADER_WAIT", 3*time.Minute), "how long a new set waits for all its replicas before choosing its first leader from a majority (ADR-0036)")
+	cacheMB := flag.Int("cache-mb", envInt("KV_CACHE_MB", 0), "read cache size in MiB; 0 = off, reads as in M5 (Bonus 3, ADR-0049)")
+	cacheTTL := flag.Duration("cache-ttl", envDuration("KV_CACHE_TTL", 30*time.Second), "oldest answer the read cache serves")
+	cacheMaxItem := flag.Int("cache-max-item", envInt("KV_CACHE_MAX_ITEM", 64<<10), "largest body the read cache stores, in bytes")
 
 	// Replica settings.
 	shardID := flag.String("shard", env("KV_SHARD", ""), "replica set this replica belongs to, e.g. shard-1")
@@ -140,6 +144,17 @@ func main() {
 			go keys.Watch(ctx, 5*time.Second)
 		} else {
 			log.Print("no API keys file: the public API is open (local use only)")
+		}
+		switch {
+		case *cacheMB < 0:
+			log.Fatal("KV_CACHE_MB (--cache-mb) must be 0 (off) or more")
+		case *cacheTTL <= 0:
+			log.Fatal("KV_CACHE_TTL (--cache-ttl) must be greater than 0")
+		case *cacheMaxItem <= 0:
+			log.Fatal("KV_CACHE_MAX_ITEM (--cache-max-item) must be greater than 0")
+		case *cacheMB > 0:
+			coord.UseCache(cache.Config{MaxBytes: int64(*cacheMB) << 20, TTL: *cacheTTL, MaxItem: *cacheMaxItem})
+			log.Printf("read cache on: %d MiB, TTL %s, items up to %d bytes", *cacheMB, *cacheTTL, *cacheMaxItem)
 		}
 		handler, metricsHandler, sdHandler = coord.Handler(), coord.MetricsHandler(), coord.SDHandler()
 		internalHandler = coord.InternalHandler()

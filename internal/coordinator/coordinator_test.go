@@ -7,10 +7,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/iravelmakina/capstone-kv/internal/cache"
 	"github.com/iravelmakina/capstone-kv/internal/ring"
 	"github.com/iravelmakina/capstone-kv/internal/shard"
 	"github.com/iravelmakina/capstone-kv/internal/store"
@@ -74,6 +76,9 @@ func (c *cluster) startCoordinator(t *testing.T) {
 	}
 	c.members = members
 	c.obj = New(openStore(t), members, 2)
+	if os.Getenv("KV_TEST_CACHE") != "" { // every test with the read cache on (Bonus 3, task 3.5)
+		c.obj.UseCache(cache.Config{MaxBytes: 64 << 20, TTL: 30 * time.Second, MaxItem: 64 << 10})
+	}
 	c.coord = httptest.NewServer(c.obj.Handler())
 	t.Cleanup(c.coord.Close)
 	c.inner = httptest.NewServer(c.obj.InternalHandler())

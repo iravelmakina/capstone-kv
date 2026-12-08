@@ -13,6 +13,7 @@ import (
 
 	"github.com/iravelmakina/capstone-kv/internal/auth"
 	"github.com/iravelmakina/capstone-kv/internal/buildinfo"
+	"github.com/iravelmakina/capstone-kv/internal/cache"
 	"github.com/iravelmakina/capstone-kv/internal/httpx"
 	"github.com/iravelmakina/capstone-kv/internal/metrics"
 )
@@ -25,6 +26,7 @@ type reqInfo struct {
 	shard     string   // the shard the item belongs to, once routed
 	keyHash   string   // a hash of the storage key, never the key itself
 	replicas  []string // reads: "1a=2.1ms" per replica asked
+	cache     string   // reads: hit, miss or bypass (Bonus 3, ADR-0049)
 }
 
 type infoKey struct{}
@@ -44,6 +46,11 @@ type coordMetrics struct {
 	requests *metrics.CounterVec   // kv_requests_total{op,code,shard,principal}
 	latency  *metrics.HistogramVec // kv_request_duration_seconds{op,shard}
 	hold     *metrics.HistogramVec // kv_write_hold_seconds{shard}
+
+	// The read cache (Bonus 3, ADR-0049 decision 8): empty while the cache is off.
+	cacheRequests *metrics.CounterVec // kv_cache_requests_total{result}
+	cacheSkipped  *metrics.CounterVec // kv_cache_fills_skipped_total{reason}
+	cacheEvicted  *metrics.CounterVec // kv_cache_evictions_total{reason}
 }
 
 func newCoordMetrics(m *Membership) *coordMetrics {
@@ -56,6 +63,12 @@ func newCoordMetrics(m *Membership) *coordMetrics {
 			"Public API request latency at the coordinator, by operation and shard.", metrics.LatencyBuckets, "op", "shard"),
 		hold: reg.Histogram("kv_write_hold_seconds",
 			"Time writes waited on a shard's write hold (planned leader transfer, ADR-0036).", metrics.LatencyBuckets, "shard"),
+		cacheRequests: reg.Counter("kv_cache_requests_total",
+			"Item reads by where the answer came from: hit, miss or bypass (read cache, ADR-0049).", "result"),
+		cacheSkipped: reg.Counter("kv_cache_fills_skipped_total",
+			"Read answers not stored in the cache, by reason (ADR-0050, ADR-0051).", "reason"),
+		cacheEvicted: reg.Counter("kv_cache_evictions_total",
+			"Cached answers removed by size, TTL or an owner/epoch change.", "reason"),
 	}
 	reg.GaugeFunc("kv_replica_up", "1 if the replica has sent a heartbeat within the timeout.",
 		[]string{"shard", "replica", "node"}, func() []metrics.Sample {
@@ -213,6 +226,16 @@ func itemOp(r *http.Request) string {
 	return "read"
 }
 
+// UseCache turns the read cache on (Bonus 3, ADR-0049). Called once, before serving.
+func (c *Coordinator) UseCache(cfg cache.Config) {
+	cfg.Evicted = func(reason string) { c.metrics.cacheEvicted.With(reason).Inc() }
+	c.cache = cache.New(cfg)
+	c.metrics.reg.Gauge("kv_cache_bytes", "Accounted bytes of the read cache: keys, values, markers and overhead.",
+		func() float64 { return float64(c.cache.Stats().Bytes) })
+	c.metrics.reg.Gauge("kv_cache_entries", "Items with an answer in the read cache.",
+		func() float64 { return float64(c.cache.Stats().Entries) })
+}
+
 // UseKeys makes every public route require an API key with the right scope (ADR-0027).
 func (c *Coordinator) UseKeys(k *auth.Keyring) { c.keys = k }
 
@@ -257,6 +280,9 @@ func (c *Coordinator) observe(op func(*http.Request) string, h http.HandlerFunc)
 		}
 		if len(ri.replicas) > 0 {
 			attrs = append(attrs, "replicas", strings.Join(ri.replicas, ","))
+		}
+		if ri.cache != "" {
+			attrs = append(attrs, "cache", ri.cache)
 		}
 		slog.Info("request", attrs...)
 	}
