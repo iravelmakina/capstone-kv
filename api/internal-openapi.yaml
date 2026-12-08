@@ -208,6 +208,44 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "409": { $ref: "#/components/responses/NotLeader" }
 
+  /internal/v1/items:
+    get:
+      summary: A page of the leader's committed entries with a key prefix — on the leader only
+      description: >-
+        Item listing (M5 bonus, ADR-0042; internal/shard/list.go). The coordinator names the
+        epoch it believes this replica leads in X-KV-Epoch; a replica that isn't the leader of
+        that epoch answers 409, so a deposed leader can't serve a stale page. Entries come
+        from the map, which on a leader holds committed records only; tombstones are left
+        out. Keys are storage keys (table, partition key and sort key joined by zero bytes).
+      operationId: shardList
+      tags: [shard]
+      parameters:
+        - { name: prefix, in: query, required: true, schema: { type: string }, description: "base64url of the key prefix: table + 0x00, or table + 0x00 + partition key + 0x00" }
+        - { name: after, in: query, required: false, schema: { type: string }, description: base64url of the last key of the previous page }
+        - { name: limit, in: query, required: true, schema: { type: integer, minimum: 1, maximum: 1000 } }
+        - { name: X-KV-Epoch, in: header, required: true, schema: { type: integer, minimum: 1 } }
+      responses:
+        "200":
+          description: Entries in key order, and whether more follow
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [key, stamp]
+                      properties:
+                        key: { type: string }
+                        value: { type: string, contentEncoding: base64 }
+                        stamp: { type: integer }
+                  more: { type: boolean }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "409": { $ref: "#/components/responses/NotLeader" }
+
 components:
   schemas:
     Version:

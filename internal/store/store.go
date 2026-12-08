@@ -52,6 +52,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -972,6 +973,30 @@ func (s *Store) Keys() []string {
 		}
 	}
 	return keys
+}
+
+// List returns, sorted by key, the live entries whose key starts with prefix and comes
+// after `after`: at most limit, and whether more follow (item listing, ADR-0042). Like
+// Snapshot it walks the whole map, which is fine at this store's size. On a leader the map
+// holds committed records only, so a listing never shows a write that may still be lost.
+func (s *Store) List(prefix, after string, limit int) (out []Copy, more bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var keys []string
+	for k, e := range s.data {
+		if !e.Deleted && k > after && strings.HasPrefix(k, prefix) {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	if len(keys) > limit {
+		keys, more = keys[:limit], true
+	}
+	for _, k := range keys {
+		e := s.data[k]
+		out = append(out, Copy{Key: k, Value: e.Value, Stamp: e.Stamp})
+	}
+	return out, more
 }
 
 // KeysWhere returns every key in the map that matches, tombstones included, sorted (a

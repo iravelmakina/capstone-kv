@@ -53,6 +53,8 @@ type Coordinator struct {
 	r       int          // replicas each read asks (R, ADR-0021)
 	metrics *coordMetrics
 	keys    *auth.Keyring // nil: no API keys required (tests and local runs without keys)
+
+	onListFetched func() // tests only: runs between a listing's fetch and its ownership check
 }
 
 // New builds a coordinator. tables persists the registry; members tracks the replica
@@ -85,6 +87,10 @@ func (c *Coordinator) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/tables", c.observe(table, c.createTable))
 	mux.HandleFunc("GET /v1/tables", c.observe(table, c.listTables))
 	mux.HandleFunc("GET /v1/tables/{table}", c.observe(table, c.getTable))
+
+	// Item listing (ADR-0042, list.go): a partition, or the whole table, a page at a time.
+	list := func(*http.Request) string { return "list" }
+	mux.HandleFunc("GET /v1/tables/{table}/items", c.observe(list, c.listItems))
 
 	// Both key shapes go to the same handler; a "GET" pattern also serves HEAD (EXISTS).
 	for _, p := range []string{"/v1/tables/{table}/items/{pk}", "/v1/tables/{table}/items/{pk}/{sk}"} {

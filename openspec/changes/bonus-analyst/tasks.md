@@ -14,8 +14,8 @@
 
 ## 2. Listing in the store
 
-- [ ] 2.1 Replica: internal route listing committed entries for a key prefix after a key, at most `limit`, with stamps, no tombstones (from `store.Snapshot`'s rule), refusing an epoch it doesn't lead — shard tests: uncommitted write not listed; tombstone not listed; limit and `more`; stale epoch → 409
-- [ ] 2.2 Coordinator: `GET /v1/tables/{table}/items` with `read` scope; query routed to the partition's owner; scan over every set holding data with the routing filter; page rebuilt when the routing changes (at most three times, then 503); epoch sent and one retry on 409; base64 cursor; 100 items / 1 MB per page; key byte order — coordinator tests: 120 items over two sets in pages of 50 come back once each in order; version equals a read's ETag; a scan page by page while shard-3 joins and then leaves, at every phase, returns each key once; a cutover injected mid-page; a set that doesn't answer → 503; `write`-only key → 403
+- [x] 2.1 Replica: internal route listing committed entries for a key prefix after a key, at most `limit`, with stamps, no tombstones (from `store.Snapshot`'s rule), refusing an epoch it doesn't lead — shard tests: uncommitted write not listed; tombstone not listed; limit and `more`; stale epoch → 409
+- [x] 2.2 Coordinator: `GET /v1/tables/{table}/items` with `read` scope; query routed to the partition's owner; scan over every set holding data with the routing filter; page rebuilt when the routing changes (at most three times, then 503); epoch sent and one retry on 409; base64 cursor; 100 items / 1 MB per page; key byte order — coordinator tests: 120 items over two sets in pages of 50 come back once each in order; version equals a read's ETag; a scan page by page while shard-3 joins and then leaves, at every phase, returns each key once; a cutover injected mid-page; a set that doesn't answer → 503; `write`-only key → 403
 - [ ] 2.3 `api/openapi.yaml` and `api/internal-openapi.yaml` updated; contract test passes; `make smoke` locally
 
 ## 3. kvmcp
