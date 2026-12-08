@@ -66,14 +66,15 @@
 - [x] 10.5 Session 2: CPU profile of the coordinator under workload B (pprof on the metrics port) into `docs/m5/benchmark.md`; any change it suggests gets its own ADR
 - [x] 10.6 `bench-profile` results: the header names the profile, not workloads and runs
 - [x] 10.7 After session 4: the spec's "Upper bound" scenario wasn't implemented (with 3 sets and `ScaleOutDue` firing, kvscale logged "latency not below the thresholds" and told nobody). `internal/scale`: a blocked decision "upper bound: 3 replica sets already", so it reaches the chat; `ScaleOutDue` shards sorted so it's told once; a decision-table case and an executor test; runbook entry
+- [x] 10.8 Found by the local failure tests (M3-L8) while checking ADR-0040: a restarted coordinator promoted a follower when both followers heartbeated before the leader (spec "Coordinator restart keeps the leader"). A leader not heard from since the start is silent only after a whole timeout; `TestCoordinatorRestartWaitsForTheLeader`
 
 ## 11. Coordinator's internal API (ADR-0040; only once it is accepted)
 
 - [x] 11.1 Spec delta `internal-api` and ADR-0040 accepted, spec-only commit
-- [ ] 11.2 Coordinator: the internal routes on their own handler and listener (`-internal-listen`, `KV_INTERNAL_LISTEN`, default `:8090`), not on the public one; `DELETE /v1/admin/shards/{id}` (admin scope) replaces the internal `DELETE`; tests and both contract files
-- [ ] 11.3 Callers: replicas' coordinator URL on the internal port (`scripts/node-boot.sh`, `docker-compose.yml`); `kvscale` forgets through the admin API; `smoke.sh`, `smoke-replica.sh`, `failure-tests.sh`, `local-migrate.sh` use the internal port or the admin API
-- [ ] 11.4 `infra/app.yaml`: port 8090 from the replicas' security group only; `make lint`
-- [ ] 11.5 Local run: cluster up, smoke, a heartbeat to 8080 refused, failure tests; docs (README, runbook, contracts, W5 note in `docs/m4/ai-review.md`)
+- [x] 11.2 Coordinator: the internal routes on their own handler and listener (`-internal-listen`, `KV_INTERNAL_LISTEN`, default `:8090`), not on the public one; `DELETE /v1/admin/shards/{id}` (admin scope) replaces the internal `DELETE`; tests and both contract files
+- [x] 11.3 Callers: replicas' coordinator URL on the internal port (`scripts/node-boot.sh`, `docker-compose.yml`); `kvscale` forgets through the admin API; `smoke.sh`, `smoke-replica.sh`, `failure-tests.sh`, `local-migrate.sh` use the internal port or the admin API
+- [x] 11.4 `infra/app.yaml`: port 8090 from the replicas' security group only; `make lint`
+- [x] 11.5 Local run: cluster up, smoke, a heartbeat to 8080 refused, failure tests; docs (README, runbook, contracts, W5 note in `docs/m4/ai-review.md`) — *2026-12-08: smoke passed; heartbeat and set list on 8080 404, set list on 8090 200; forget 401 without a key, 403 with the `mcp` key, 404/409 with `ops`, logged with the principal; `scripts/failure-tests.sh` 39 ok on a fresh cluster; `local-migrate.sh` join and leave, 361 writes, 0 lost, forget 204. The first failure-test run failed M3-L8 on a bug from M3, fixed in 10.8*
 - [ ] 11.6 Next lab session: a heartbeat from the monitor to 8080 and 8090 refused, smoke passes
 
 ## 9. Defense material

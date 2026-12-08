@@ -2,7 +2,8 @@
 
 > Written by Claude Code for M4 (task 9.1); the author reviews it. One section per alert in
 > `monitoring/rules.yml`. Where to look: Grafana (dashboard "capstone-kv"), Loki through
-> Grafana's Explore view, `GET /internal/v1/shards` on the coordinator.
+> Grafana's Explore view, `GET /internal/v1/shards` on the coordinator's internal port 8090
+> (on its own host; ADR-0040), or `GET /v1/admin/cluster` with a key from anywhere.
 
 ## Getting there
 
@@ -10,7 +11,7 @@
 | --- | --- | --- |
 | Grafana | http://localhost:3000 | `make grafana` (SSM port forwarding), then http://localhost:3000 |
 | Prometheus, Alertmanager | http://localhost:9090, :9093 | `make prometheus` (same way) |
-| Replica sets | `curl localhost:8080/internal/v1/shards` | on the coordinator through SSM, or from the laptop if its IP is allowed |
+| Replica sets | `curl localhost:8090/internal/v1/shards` | on the coordinator through SSM (port 8090 admits only the replicas, ADR-0040); from the laptop, `GET /v1/admin/cluster` with the ops key |
 | Logs of one request | dashboard panel "Logs of one request", type the request ID | the same |
 | Telegram | the chat the bot writes to (`secrets/telegram/`) | the same bot, from `velmakina-kv/monitoring` |
 
@@ -172,7 +173,7 @@ monitor itself is alive.
 **If the message stops:** the monitor is down and nothing is being watched. Check the
 monitor instance (`aws ec2 describe-instances`, SSM, `docker ps`); its containers restart
 by themselves. Until it is back, watch the store by hand: `/health` on the coordinator and
-`GET /internal/v1/shards`.
+`GET /v1/admin/cluster`.
 
 ## Following one request
 

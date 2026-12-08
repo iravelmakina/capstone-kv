@@ -117,7 +117,7 @@ Replication by hand (replica health on `127.0.0.1:8111-8113` for shard-1, `8121-
 shard-2):
 
 ```bash
-curl localhost:8080/internal/v1/shards     # leader, epoch, each replica's last (epoch, LSN)
+curl localhost:8090/internal/v1/shards     # leader, epoch, each replica's last (epoch, LSN): internal port (ADR-0040)
 curl 127.0.0.1:8112/health                 # one replica: role, epoch, last LSN, lag, commit wait
 curl 127.0.0.1:8112/health/ready           # M5: 200 once it knows its leader, else 503 + reason
 curl localhost:8080/version                # M5: commit, build time, Go version, role (any node)
@@ -147,7 +147,7 @@ curl -H "$A" -i      localhost:8080/v1/tables/users/items/u1      # ETag = the v
 curl -H "$A" -I      localhost:8080/v1/tables/users/items/u1      # EXISTS
 curl -H "$A" -X PUT  -H 'If-None-Match: *' localhost:8080/v1/tables/users/items/u1 -d '{}'   # 412: exists
 curl -H "$A" -X DELETE localhost:8080/v1/tables/users/items/u1
-curl         localhost:8080/internal/v1/shards            # ring membership (no key: internal)
+curl         localhost:8090/internal/v1/shards            # ring membership (no key: internal port 8090, ADR-0040)
 ```
 
 Rebalancing (M5, ADR-0033): the third replica set `r3a`–`r3c` is a Compose profile that
@@ -281,6 +281,9 @@ The scenarios each check must satisfy are in the
   guards; an evaluation set of six recorded situations.
 - **Infrastructure:** coordinator t3.medium; ports 8083/9183; monitor root volume 30 GB;
   Loki keeps 12 h; `make up-app` refuses while shard-3 has instances.
+- **Internal API (ADR-0040):** the coordinator's heartbeat and set-list routes on port 8090,
+  open to the replicas' security group only, no longer on the public port 8080; forgetting a
+  set is `DELETE /v1/admin/shards/{id}` with the admin scope.
 
 ## What changed in M4 (since M3)
 

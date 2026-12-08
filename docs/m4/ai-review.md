@@ -261,3 +261,9 @@ API); **refute** `client_golang` and per-key rate limits in M4.
 | §3: tasks lack a coordinator-down drill, `absent()` tests, config checks | Accept | Added to tasks |
 | §3: runbook for the monitor itself | Accept | Added to task 9.1 |
 | §3: OpenSpec specs will contradict after archiving M2 and M3 | Accept | A task to write MODIFIED deltas once M2 and M3 are archived |
+
+> **Later (2026-12-08, ADR-0040):** the W5 refutation held for the replicas' internal API,
+> not for the coordinator's: its heartbeat and set routes shared port 8080 with the public API,
+> open to the VPC and the laptop's address, so a forged heartbeat could redirect a set's
+> traffic, the case the reviewer suspected. They moved to port 8090, open to the replicas'
+> group only; forgetting a set moved to the admin API.
