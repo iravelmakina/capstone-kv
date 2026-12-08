@@ -63,6 +63,11 @@ func (m *Membership) Transfer(ctx context.Context, id, to string) (shard.Heartbe
 	case set.transferring:
 		m.mu.Unlock()
 		return shard.HeartbeatAnswer{}, &TransferError{http.StatusConflict, "a transfer of " + id + " is already running"}
+	case m.mig.Running():
+		// ADR-0036: one hold at a time. A transfer would hold writes and change the leader a
+		// migration's runner talks to (commit point, tail, freeze) while it runs.
+		m.mu.Unlock()
+		return shard.HeartbeatAnswer{}, &TransferError{http.StatusConflict, "migration " + m.mig.ID + " is running: no leader transfer during it (one hold at a time)"}
 	case set.leader == "" || !m.liveLocked(set.replicas[set.leader]):
 		m.mu.Unlock()
 		return shard.HeartbeatAnswer{}, &TransferError{http.StatusConflict, id + " has no live leader"}

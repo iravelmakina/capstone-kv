@@ -152,3 +152,60 @@ func TestTransferAdminRoute(t *testing.T) {
 		t.Fatalf("400 body: %s", body)
 	}
 }
+
+// ADR-0036: one hold at a time, enforced in the coordinator itself (before, only the ops
+// agent's Check refused it; the admin route didn't). No transfer while a migration runs,
+// and no migration while a transfer runs.
+func TestOneHoldAtATime(t *testing.T) {
+	c := newCluster(t, 2, true)
+	for _, id := range []string{"3a", "3b", "3c"} {
+		c.startNode(t, "shard-3", id)
+	}
+	c.beat(t, "3a", "3b", "3c")
+
+	// A transfer running: a migration is refused.
+	c.members.mu.Lock()
+	c.members.shards["shard-1"].transferring = true
+	c.members.mu.Unlock()
+	_, err := c.members.StartMigration(MigrationRequest{Add: "shard-3"}, "test")
+	var se *StatusError
+	if !errors.As(err, &se) || se.Status != 409 {
+		t.Fatalf("migration during a transfer: %v, want 409", err)
+	}
+	c.members.mu.Lock()
+	c.members.shards["shard-1"].transferring = false
+	c.members.mu.Unlock()
+
+	// A migration running (recorded; the runner isn't started here): a transfer is refused.
+	if _, err := c.members.StartMigration(MigrationRequest{Add: "shard-3"}, "test"); err != nil {
+		t.Fatalf("start migration: %v", err)
+	}
+	shard1 := func() ShardStatus {
+		for _, st := range c.members.Status() {
+			if st.ID == "shard-1" {
+				return st
+			}
+		}
+		t.Fatal("no shard-1")
+		return ShardStatus{}
+	}
+	leader := shard1().Leader
+	var to string
+	for _, id := range c.others(leader) {
+		if c.nodes[id].shard == "shard-1" {
+			to = id
+			break
+		}
+	}
+	before := shard1()
+	_, err = c.members.Transfer(context.Background(), "shard-1", to)
+	var te *TransferError
+	if !errors.As(err, &te) || te.Status != 409 || !strings.Contains(te.Msg, "one hold at a time") {
+		t.Fatalf("transfer during a migration: %v, want 409 (one hold at a time)", err)
+	}
+	if after := shard1(); after.Leader != before.Leader || after.Epoch != before.Epoch {
+		t.Fatalf("leader changed: %s/%d -> %s/%d", before.Leader, before.Epoch, after.Leader, after.Epoch)
+	}
+	code, body := call(t, "POST", c.coord.URL+"/v1/admin/shards/shard-1/leader", `{"to":"`+to+`"}`)
+	expect(t, code, body, 409)
+}

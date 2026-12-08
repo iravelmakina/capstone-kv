@@ -83,12 +83,18 @@ type MigrationRequest struct {
 
 // StartMigration checks a ring change and records it (persisted before it takes effect).
 // An add needs a pending set with a leader and a quorum of live replicas; a remove needs a
-// set on the ring that isn't a base set. No other migration may be running.
+// set on the ring that isn't a base set. No other migration, and no leader transfer, may be
+// running (ADR-0036: one hold at a time).
 func (m *Membership) StartMigration(req MigrationRequest, by string) (*Migration, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.mig.Running() {
 		return nil, &StatusError{http.StatusConflict, "migration " + m.mig.ID + " is running"}
+	}
+	for sid, s := range m.shards { // ADR-0036: one hold at a time, the reverse of Transfer's check
+		if s.transferring {
+			return nil, &StatusError{http.StatusConflict, "a leader transfer of " + sid + " is running: no migration during it (one hold at a time)"}
+		}
 	}
 	kind, id := KindAdd, req.Add
 	if req.Remove != "" {

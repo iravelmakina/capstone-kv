@@ -205,7 +205,8 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "409":
           description: >-
-            Another migration runs, or the set can't join or leave now (not pending, no
+            Another migration or a leader transfer runs (one hold at a time, ADR-0036), or the
+            set can't join or leave now (not pending, no
             confirmed leader or quorum, a base set, not active)
           content:
             application/json:
@@ -295,7 +296,7 @@ paths:
         "409":
           description: >-
             Not possible now (target already leads, isn't live, the leader isn't live, another
-            transfer runs) or abandoned (the target didn't catch up); the old leader still leads
+            transfer or a migration runs: one hold at a time, ADR-0036) or abandoned (the target didn't catch up); the old leader still leads
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
