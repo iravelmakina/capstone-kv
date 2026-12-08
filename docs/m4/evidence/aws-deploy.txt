@@ -1,0 +1,479 @@
+M4 deploy to AWS Academy (us-east-1) with monitoring, 2026-11-27 (times UTC), two lab
+sessions: session 1 (deploy, drills D1-D3, Loki) and session 2 (D1 under load,
+benchmark, `make down-app`).
+Releases eee86c664097, then d8f41f62a6bc (three fixes found in this session, below).
+Account IDs replaced with <ACCOUNT_ID>. Commands run from the laptop with profile academy;
+each write call approved by the author in chat. Checks on the instances through SSM; the
+monitor (Prometheus, Grafana, Loki) reached through SSM port forwarding only.
+Run by Claude Code (Opus 5.5) with the author's approvals; output below is unedited apart
+from the account ID and lines cut where marked "...".
+
+===== [S1] first deploy rolled back: an apostrophe in a rule description =====
+$ make up-app MONITORING=true BENCH=true      (12:49)
+change set: 17 resources to add (3 instances of the store, coordinator, monitor, client,
+4 security groups, 7 ingress rules)
+Waiter StackCreateComplete failed: ... "ROLLBACK_COMPLETE"
+stack events, the failing one:
+2026-11-27T12:50:19  ShardMetricsFromMonitor  CREATE_FAILED  Resource handler returned
+  message: "Invalid rule description. Valid descriptions are strings less than 256
+  characters from the following set:  a-zA-Z0-9. _-:/()#,@[]+=&;{}!$*
+  (Service: Ec2, Status Code: 400, ...)"
+2026-11-27T12:50:20  velmakina-kv-app  ROLLBACK_IN_PROGRESS  The following resource(s)
+  failed to create: [ShardFromShard, MonitorInstance, ShardMetricsFromMonitor,
+  BenchmarkClientInstance, MonitorLokiFromShards, Coordinator]. Rollback requested by user.
+2026-11-27T12:58:58  velmakina-kv-app  ROLLBACK_COMPLETE
+# The description said "monitor's"; cfn-lint accepts it, EC2 doesn't. Fix 7a21f4c: the
+# description reworded, and scripts/check-sg-descriptions.py (every rule description against
+# EC2's character set) added to `make lint` and to CI.
+$ aws cloudformation delete-stack velmakina-kv-app; make up-app MONITORING=true BENCH=true
+CREATE_COMPLETE
+
+===== [S2] smoke test, release eee86c664097 (ops key from Secrets Manager) =====
+$ make smoke-aws
+ok   coordinator version (eee86c664097)
+ok   shard http://10.20.66.69:8081 version (eee86c664097)
+ok   shard http://10.20.83.187:8081 version (eee86c664097)
+ok   shard http://10.20.103.159:8081 version (eee86c664097)
+ok   shard http://10.20.66.69:8082 version (eee86c664097)
+ok   shard http://10.20.83.187:8082 version (eee86c664097)
+ok   shard http://10.20.103.159:8082 version (eee86c664097)
+ok   create table (409)
+ok   CREATE (200)
+ok   READ (200)
+ok   READ returns value ({"hello":"world"})
+ok   EXISTS (200)
+ok   DELETE (204)
+ok   READ after delete (404)
+ok   EXISTS after delete (404)
+smoke test passed against http://localhost:8080
+SSM status: Success
+# The first run listed 4 shards: node A registered after the check started. The rerun
+# above lists all 6.
+
+===== [S3] two problems on the monitor and the nodes, found through the tunnels =====
+1. Grafana restarted in a loop. `make release` packed monitoring/ with macOS tar, which
+   adds AppleDouble files (`._name`); Grafana read `._dashboards.yml` as provisioning and
+   exited. docker compose mounts the folder directly, so local runs never saw it. Fixed on
+   the monitor through SSM (the `._*` files deleted, author approved), then in code
+   (f20cfbc): `COPYFILE_DISABLE=1 tar --exclude='._*'`, and monitor-boot.sh deletes any
+   `._*` after extracting.
+2. Loki had no logs. node-boot.sh extracted `alloy.alloy` from the archive, whose members
+   are `./alloy.alloy`; GNU tar found nothing and Alloy never started. Fixed in d8f41f62
+   (extract `./alloy.alloy`; `tar --no-xattrs` so macOS attributes don't become pax
+   headers). New release d8f41f62a6bc uploaded and the stack updated (author approved);
+   the user data change updated the instances in place.
+
+===== [S4] smoke test, release d8f41f62a6bc =====
+$ make smoke-aws
+ok   coordinator version (d8f41f62a6bc)
+ok   shard http://10.20.66.69:8081 version (d8f41f62a6bc)
+ok   shard http://10.20.83.187:8081 version (d8f41f62a6bc)
+ok   shard http://10.20.103.159:8081 version (d8f41f62a6bc)
+ok   shard http://10.20.66.69:8082 version (d8f41f62a6bc)
+ok   shard http://10.20.83.187:8082 version (d8f41f62a6bc)
+ok   shard http://10.20.103.159:8082 version (d8f41f62a6bc)
+ok   create table (409)
+ok   CREATE (200)
+...  (same 7 checks as S2, all ok)
+smoke test passed against http://localhost:8080
+SSM status: Success
+
+===== [S5] monitoring through SSM port forwarding (raw output not kept) =====
+$ make prometheus; make grafana      (SSM port forwarding to 9090 and 3000)
+- Prometheus: 9 of 9 targets up (coordinator, 6 replicas, blackbox probe, itself).
+- Loki: streams from 7 containers (kv-coordinator, kv-1a..kv-2c) on 4 hosts.
+- Grafana: dashboard capstone-kv with 17 panels; Prometheus and Loki data sources pass
+  their health check. The Alertmanager data source fails Grafana's health check ("Plugin
+  unavailable", HTTP 500) but its queries work through the proxy. Checked locally later
+  (Grafana 11.4.0, docker compose): the same 500 on /api/datasources/uid/alertmanager/health,
+  while the proxy (/api/v2/status) and Grafana's Alertmanager API both answer 200. Grafana's
+  Alertmanager data source has no server-side health check, so this is Grafana, not a fault.
+- Right after start, ErrorBudgetFastBurn and ErrorBudgetSpent fired: 4 probe 503s
+  while the cluster formed, at almost no traffic, are a large share of an hour. See the
+  note at the end.
+
+===== [D1] a follower node stopped: make smoke-replica (14:58:52) =====
+before: shard-1 leader 1b, shard-2 leader 2b (epoch 1); replicas up: 6; firing: Watchdog
+   stopping node i-00c98da23a578352b (10.20.103.159): one follower of each shard
+   stop-instances at 14:59:01
+   ReplicaDown firing after: 17 s
+   NodeDown firing after:    17 s
+   replicas up while it is down: 4 of 6
+   smoke-replica output:
+     ok   every replica on 10.20.103.159 reported down
+     ok   10 puts committed and read back, then deleted, with 10.20.103.159 down
+     starting i-00c98da23a578352b
+     ok   every replica on 10.20.103.159 back and at its leader's last record
+     smoke-replica passed
+   NodeDown resolved 0 s after smoke-replica finished (it waits for the node to catch up)
+# Alert times count from stop-instances: 15 s heartbeat timeout, then the 5 s scrape and
+# evaluation. No 5xx counter was read for this window (only the 10 puts, all 200), and
+# the lab restart erased it (R1, session 2); D1 was repeated under load in session 2 (D1').
+
+===== [D2] a leader node stopped under workload A (15:00:04) =====
+   workload running: 162 req/s
+   leaders before: shard-1 1b, shard-2 2b (epoch 1)
+   shard-1 leader 1b is on node 10.20.83.187 (i-00ab1abfeec12f4ec); replicas on that node:
+    {'node': '10.20.83.187', 'replica': '1b', 'shard': 'shard-1'} 1
+    {'node': '10.20.83.187', 'replica': '2b', 'shard': 'shard-2'} 1
+   stop-instances at 15:01:28
+   shard-1 promoted after 16 s (new leader seen by Prometheus)
+   NodeDown firing after: 20 s
+   leaders after: shard-1 1a, shard-2 2c (epoch 2)
+   5xx since the stop: 50322
+    {'code': '500', 'op': 'write'} 0
+    {'code': '503', 'op': 'write'} 43128.27577142857
+   read p99 by shard over the last 2 min (s):
+    {'shard': 'shard-2'} 0.019775414450602154
+    {'shard': 'shard-1'} 0.014494345949795647
+   write p99 by shard over the last 2 min (s):
+    {'shard': 'shard-2'} 0.059142825266708735
+    {'shard': 'shard-1'} 0.05840578172652734
+   firing now: Watchdog, ErrorBudgetFastBurn (critical), ErrorBudgetSpent,
+    NodeDown 10.20.83.187, ReplicaDown 1b, ReplicaDown 2b, ScrapeFailing (x2)
+   node running again at 15:02:27
+   NodeDown resolved 1 s after it was running
+   workload A (1 run, label drill-leader) during the drill:
+     INSERT       - Takes(s): 85.8, Count: 49680, OPS: 579.3, 99th(us): 54687
+     INSERT_ERROR - Takes(s): 14.7, Count: 50320, OPS: 3417.3, Avg(us): 4636, 99th(us): 12183
+     READ         - Takes(s): 785.9, Count: 451582, OPS: 574.6, 99th(us): 17231, Max(us): 1010175
+     READ_ERROR   - Takes(s): 785.9, Count: 47887, OPS: 60.9
+     UPDATE       - Takes(s): 785.9, Count: 500531, OPS: 636.9, 99th(us): 57567
+     saved to bench-results/d8f41f62a6bc/20261127T151504Z-drill-leader.txt and
+     s3://velmakina-kv-artifacts-<ACCOUNT_ID>/bench-results/d8f41f62a6bc/...-drill-leader.txt
+# What this shows:
+# - Both leaders were on the stopped node. Node A registered late at start (S2), so 1b won
+#   shard-1's first election instead of 1a (ADR-0020 expects 1a and 2b). Both shards
+#   stopped taking writes for 14.7 s (INSERT_ERROR span), and both promoted (epoch 2).
+# - The stop landed in the load phase (inserts only). A 503 comes back in ~5 ms against
+#   ~23 ms for a committed write, so the 16-thread client sent 3417 failing writes per
+#   second: 50320 errors in 14.7 s, about as many as the whole phase's successful inserts.
+# - No read 5xx (only write series in the 5xx query). The 47887 READ_ERROR are, most
+#   likely, reads of keys whose insert failed (404 counts as an error in go-ycsb); not
+#   checked key by key.
+# - Read p99 of shard-2 over those 2 minutes was 19.8 ms, above the 15 ms SLO; read max
+#   1.01 s, not the 3 s client timeout ADR-0026 feared. Write p99 58-59 ms, under 60 ms.
+# - Against ADR-0026: it assumed one leader change costs ~20 s of 503 on one shard's
+#   writes, ≈ 0.14% of an hour's requests. Here one node held both leaders and the
+#   closed-loop client multiplied the failures: 50,322 5xx in the run's 1.1 M requests
+#   (100 k inserts + 1 M operations; 4.6%), ≈ 0.93% of an hour at workload A's ~1,500
+#   requests/s: the hour's budget spent at once. Proposed answer: ADR-0030.
+
+===== [D3] the coordinator container stopped (15:15:06) =====
+   docker stop at 15:15:10
+   CoordinatorDown firing after: 8 s
+   probe_success: 0, up{coordinator}: 0
+   docker start at 15:15:23
+   CoordinatorDown resolved 10 s after the start
+   ok   CREATE (200)
+   ok   READ (200)
+   ok   DELETE (204)
+   smoke test passed against http://localhost:8080
+   SSM status: Success
+
+===== [L] one request followed in Loki (coordinator -> leader -> followers) (15:15:43) =====
+   put -> 200
+   request ID aws-trace-1795792543
+   LogQL: {container=~".+"} |= "aws-trace-1795792543"
+     kv-1a ip-10-20-66-69 {"level": "INFO", "msg": "write", "role": "shard", "shard": "shard-1", "replica": "1a", "request_id": "aws-trace-1795792543", "op": "write", "epoch": 2, "lsn": 267505, "stamp": 117689060223156224, "status": 200, "commit_ ...
+     kv-coordinator ip-10-20-2-109 {"level": "INFO", "msg": "request", "role": "coordinator", "request_id": "aws-trace-1795792543", "principal": "ops", "op": "write", "status": 200, "duration_ms": 6.022, "shard": "shard-1", "key_hash": "acbfa3ef3da11506"}
+   followers of shard-1 whose appended range covers LSN 267505:
+   LogQL: {container=~".+"} | json | msg="appended" | shard="shard-1" | from_lsn <= 267505 | to_lsn >= 267505
+     kv-1c ip-10-20-103-159 {"level": "INFO", "msg": "appended", "role": "shard", "shard": "shard-1", "replica": "1c", "from_lsn": 267505, "to_lsn": 267505, "epoch": 2}
+     kv-1b ip-10-20-83-187 {"level": "INFO", "msg": "appended", "role": "shard", "shard": "shard-1", "replica": "1b", "from_lsn": 267505, "to_lsn": 267505, "epoch": 2}
+# Lines from three hosts in one query: the coordinator, the new leader 1a and both
+# followers (1b back after D2, as a follower).
+
+===== [T] notifications sent by Alertmanager on the monitor (15:16:54) =====
+   alertmanager_notifications_total{integration="telegram"} 38
+# Alertmanager's counter since its container started (firing and resolved messages,
+# grouped). The failed-notification counter was not read.
+
+===== [B] workload A with metrics on, 3 runs (task 8.3): result not collected =====
+$ make bench-aws WORKLOADS=a LABEL=m4-metrics      (15:17)
+SSM command bcf93a7a-a4a4-460c-9269-4f83384101c4 started 15:17:10 UTC; polling every 30 s
+# The lab session ended while it ran (every call then refused: explicit deny by the
+# lab's voc-cancel-cred policy). The poll loop read every error as "Pending" and polled
+# for 3 hours until stopped by hand; fixed in the Makefile (bounded poll, stops after 10
+# failed calls). The client writes nothing to S3, so the summaries are only in the SSM
+# command's output: to fetch in the next lab session with
+#   aws ssm get-command-invocation --command-id bcf93a7a-a4a4-460c-9269-4f83384101c4 \
+#     --instance-id i-02de0a6beb7e3dfca
+# (SSM keeps command history for 30 days), or to run again.
+# Read in session 2: the command never ran. CloudTrail: the lab stopped all 6 instances at
+# 15:42 (StopInstances by the lab's own account) and started them at 18:18. In the 25
+# minutes between the session's end (~15:17) and the stop, the client's agent didn't pick
+# the command up, most likely because the session's end denies the instances' role too
+# (not checked). It got it at 18:18 and failed (list-commands: TimedOut, the 10-minute
+# delivery timeout).
+# Rerun in session 2, below.
+
+#############################################################################################
+Lab session 2, the same day: the lab started the stopped instances at 18:18. The app stack
+was the one from session 1 (release d8f41f62a6bc), not redeployed.
+
+===== [R1] what the restart kept and lost =====
+- Prometheus' oldest sample: 18:18:39. monitor-boot.sh runs on every boot and recreates
+  the containers (`docker rm -f`); Prometheus and Loki keep their data inside the
+  container, so a lab restart empties both. Session 1's metrics (D1's 5xx) were gone,
+  hence D1 again below. Inside one session nothing is lost.
+- Leaders after the restart: shard-1 1a (epoch 2, as D2 left it), shard-2 2a at
+  epoch 3: one more promotion while the nodes came back (D2 had left 2c leading at
+  epoch 2). Not looked into further; the logs of that moment went with the restart.
+- replicas up: 6; firing: Watchdog only; `make smoke-aws`: all 7 versions d8f41f62a6bc,
+  smoke test passed.
+
+===== [D1'] a follower node stopped under workload A (run phase) (18:24:18) =====
+Workload A (1 run, label drill-follower) started first; the node was stopped a minute
+into the run phase (reads and updates), so reads did meet the stopped replicas.
+   run phase (reads and updates): 967 req/s
+   stopping node i-00c98da23a578352b (10.20.103.159): one follower of each shard
+   stop-instances at 18:28:03
+   replicas on that node: 1c (shard-1), 2c (shard-2)
+   ReplicaDown firing after: 20 s
+   NodeDown firing after:    20 s
+   replicas up while it is down: 4 of 6
+   leaders while it is down: shard-1 1a (epoch 2), shard-2 2a (epoch 3)
+   smoke-replica output:
+     ok   every replica on 10.20.103.159 reported down
+     ok   10 puts committed and read back, then deleted, with 10.20.103.159 down
+     starting i-00c98da23a578352b
+     FAIL replicas on 10.20.103.159 not back and caught up after 120 s
+   5xx from just before the stop until the node was back (287s): 0
+   requests by op and code over that window:
+    {'code': '200', 'op': 'read'} 214641.15
+    {'code': '200', 'op': 'write'} 214103.02499999997
+    {'code': '204', 'op': 'delete'} 6.15   {'code': '409', 'op': 'table'} 1.025
+    (no other codes)
+   read p99 by shard over that window (s):
+    {'shard': 'shard-1'} 0.007926380409258648
+    {'shard': 'shard-2'} 0.007928951178191892
+   write p99 by shard over that window (s):
+    {'shard': 'shard-1'} 0.05300142192347468
+    {'shard': 'shard-2'} 0.05583367753355953
+   reads slower than 1 s over that window: 0
+   workload A during the drill (client): READ p99 10.3 ms, max 227 ms; UPDATE p99 38.1 ms
+     saved to bench-results/d8f41f62a6bc/20261127T183753Z-drill-follower.txt
+# - No 5xx and no read slower than 1 s with a node (one follower of each shard) stopped
+#   under load. ADR-0026 expected reads to wait out the 3 s client timeout until the node
+#   was marked down; that didn't happen (read max 227 ms), so on this point ADR-0026 is
+#   too pessimistic, not wrong.
+# - The FAIL is the check's, not the store's: smoke-replica.sh wants every replica on the
+#   node at its leader's last LSN for 6 polls in a row ("Nothing writes now", line 94),
+#   which can't hold under ~480 writes/s. Prometheus right after: both replicas up,
+#   follower lag 0.03-0.15 s. smoke-replica is meant for an idle cluster (D1, session 1).
+# - Write p99 53-56 ms at the coordinator is the histogram's estimate: there is no bucket
+#   between 30 and 60 ms (the SLO thresholds are bucket edges, internal/metrics/metrics.go),
+#   so any p99 in that range is interpolated. The client measured 38.1 ms. Whether p99 is
+#   above 60 ms (the alert) is exact; the value shown below it is not.
+
+===== [B'] workload A with metrics on, 3 runs (task 8.3) (18:37:55) =====
+   release d8f41f62a6bc, client i-02de0a6beb7e3dfca -> http://10.20.2.109:8080, workloads: a,
+   runs per workload: 3, label: m4-metrics, SSM status: Success
+   == load (18:39:13)   INSERT OPS 778.2, 99th(us) 41823
+   == workload a, run 1 (18:41:21)
+   READ   - Takes(s): 663.3, Count: 500176, OPS: 754.1, Avg(us): 3272, 95th(us): 5743, 99th(us): 9615
+   UPDATE - Takes(s): 663.3, Count: 499824, OPS: 753.6, Avg(us): 17846, 95th(us): 31695, 99th(us): 38463
+   TOTAL  - OPS: 1507.7
+   == workload a, run 2 (18:52:25)
+   READ   - Takes(s): 669.1, Count: 499933, OPS: 747.1, Avg(us): 3321, 95th(us): 5827, 99th(us): 11071
+   UPDATE - Takes(s): 669.1, Count: 500067, OPS: 747.4, Avg(us): 17975, 95th(us): 31935, 99th(us): 39263
+   TOTAL  - OPS: 1494.5
+   == workload a, run 3 (19:03:34)
+   READ   - Takes(s): 665.8, Count: 499832, OPS: 750.7, Avg(us): 3251, 95th(us): 5647, 99th(us): 9471
+   UPDATE - Takes(s): 665.8, Count: 500168, OPS: 751.2, Avg(us): 17930, 95th(us): 31775, 99th(us): 38527
+   TOTAL  - OPS: 1501.8
+   == done (19:14:40)
+   saved to bench-results/d8f41f62a6bc/20261127T191508Z-m4-metrics.txt and
+   s3://velmakina-kv-artifacts-<ACCOUNT_ID>/bench-results/d8f41f62a6bc/20261127T191508Z-m4-metrics.txt
+   cluster during the benchmark (Prometheus, 2185 s): no 5xx (3.1 M answered 200, 4 table
+   409s); read p99 7.7 ms on both shards; write p99 54-56 ms (interpolated, see D1');
+   alerts that fired: Watchdog only.
+
+Against M3 (docs/m3/benchmark.md; same settings: 100,000 records x 1 KB, 1,000,000 ops,
+16 threads, W = 2, R = 2, t3.small; median of 3 runs; ms):
+
+|                        | M3 session 1 | M3 session 2 (control) | M4, metrics on | M4 vs control |
+| ---------------------- | -----------: | ---------------------: | -------------: | ------------: |
+| Total, ops/s           |        1,542 |                  1,545 |          1,502 |         -2.8% |
+| READ avg / p95 / p99   | 2.79/4.52/10.26 |          2.56/4.07/6.56 | 3.27/5.74/9.62 | avg +0.71 ms |
+| UPDATE avg / p95 / p99 | 17.83/32.45/39.04 |     18.05/32.77/39.39 | 17.93/31.78/38.53 | p99 -2% |
+
+# - Writes: no cost; update avg and p99 within 2.2% of both M3 sessions.
+# - Reads: the average is 0.5-0.7 ms higher than in either M3 session, and p95 too, so
+#   that is a real cost per read. Read p99 (9.6 ms) lies between M3's two sessions
+#   (6.6 and 10.3 ms), inside the deployment-to-deployment spread, so no claim on p99.
+# - Throughput -3%, as expected from 16 closed-loop threads with slower reads.
+# - "Metrics on" is all of M4 against M3, not metrics alone: also the API-key check, a
+#   JSON log line per request and Alloy shipping it. They weren't measured separately.
+
+===== [T'] notifications sent by Alertmanager on the monitor (19:15:16) =====
+   alertmanager_notifications_failed_total{integration="telegram",reason="clientError"} 0
+   alertmanager_notifications_failed_total{integration="telegram",reason="contextCanceled"} 0
+   alertmanager_notifications_failed_total{integration="telegram",reason="contextDeadlineExceeded"} 0
+   alertmanager_notifications_failed_total{integration="telegram",reason="other"} 0
+   alertmanager_notifications_failed_total{integration="telegram",reason="serverError"} 0
+   alertmanager_notifications_total{integration="telegram"} 13
+# Since the restart at 18:18: ReplicaDown, NodeDown and their resolved, for D1'.
+
+===== [E] evidence exported, app stack deleted =====
+Everything above was read through SSM (port forwarding to Prometheus and Grafana, Run
+Command on the coordinator and the monitor) before the stack went.
+$ make down-app      (19:15:58)
+velmakina-kv-app deleted      (19:18:02)
+$ aws cloudformation list-stacks (velmakina-*, not deleted)
+velmakina-kv-artifacts	UPDATE_COMPLETE
+velmakina-kv-network	CREATE_COMPLETE
+
+#############################################################################################
+Session 2, later: key rotation (task 4.3). A fresh app stack, the same release, no monitor
+or client. The author ran these in the author's terminal; Claude Code's auto-mode checker refused
+the deploy and the delete when Claude Code tried them, although the author had approved.
+
+$ CONFIRM=yes make up-app VERSION=d8f41f62a6bc      (20:3x UTC)
+AMI: ParameterKey=ImageId,ParameterValue=ami-000d209a4fc9822c4
+change set: coordinator, 3 nodes, 2 security groups, 3 ingress rules
+CREATE_COMPLETE
+# A newer AMI than session 1's (ami-0aacbf72109c53c0c). `make up-app` takes IMAGE_ID if
+# given, else the stack's previous value on an update, else (a new stack) the SSM
+# parameter's current AMI.
+# An earlier try sat at REVIEW_IN_PROGRESS: its "yes" never reached the prompt, and the
+# check script started without a coordinator and was stopped before it changed anything
+# (it now refuses to run unless the stack is CREATE_COMPLETE).
+
+===== [K] rotating the API keys without a restart (task 4.3) =====
+Script: new keys locally (values never shown), `make secrets`, `make rotate-keys`. The
+checks run on the coordinator through SSM; the old ops key is read there from Secrets
+Manager's AWSPREVIOUS version, so no key value leaves AWS or the laptop's secrets/.
+GET /v1/tables/rotation-check (no such table): 404 = key accepted, 401 = refused.
+M4 task 4.3: key rotation in AWS, release d8f41f62a6bc, 2026-11-27 21:04 UTC
+== before
+   coordinator container started at: 2026-11-27T20:36:22.146075244Z
+   ops key (current) -> 404
+   smoke test passed against http://localhost:8080
+   SSM status: Success
+== new keys (values not shown), secrets updated, coordinator's file refreshed
+   made keys ops, probe, mcp, mcp-delete in secrets/ (values not shown)
+   updated velmakina-kv/api-keys
+   updated velmakina-kv/ops-key
+   updated velmakina-kv/probe-key
+   updated velmakina-kv/monitoring
+   keys file refreshed on <coordinator>
+== after (12 s)
+   old ops key (AWSPREVIOUS) -> 401   (want 401: refused)
+   new ops key (AWSCURRENT)  -> 404   (want 404: accepted, no such table)
+   coordinator container started at: 2026-11-27T20:36:22.146075244Z   (want: unchanged, no restart)
+   ok   CREATE (200)
+   ok   READ (200)
+   ok   DELETE (204)
+   smoke test passed against http://localhost:8080
+   SSM status: Success
+done 21:05:01 UTC
+# Within 12 s of `make rotate-keys` the coordinator refused the old key and took the new
+# one, with the same container start time: reloaded, not restarted (ADR-0027). The smoke
+# test (which reads the ops key from Secrets Manager) passed before and after.
+# velmakina-kv/monitoring was rewritten with the same values (make secrets writes all
+# four). The local keys in secrets/ are the new ones now.
+$ make down-app      (run by the author, 21:09:51 UTC)
+DELETE_COMPLETE      (21:12:32 UTC; only velmakina-kv-network and velmakina-kv-artifacts left)
+
+#############################################################################################
+Lab session 3, 2026-11-27 evening: the fixes made after sessions 1 and 2, checked in AWS.
+Release e424831e83b6 (all of them, ADR-0030 and ADR-0031 included). The author ran
+`make release`, `CONFIRM=yes make up-app MONITORING=true BENCH=true`, then
+`bash scripts/m4-lab-check.sh` (written for this; raw output in
+bench-results/e424831e83b6/20261127T220243Z-m4-lab-check.txt), then `make down-app`.
+
+===== [V] scripts/m4-lab-check.sh, summary (22:02-22:36 UTC) =====
+   PASS smoke-aws                  (all 7 versions e424831e83b6)
+   PASS grafana-check              (Alertmanager through the proxy; Prometheus 9/9; 17/17 panels)
+   PASS ADR-0030 thresholds and traffic guard loaded
+        ErrorBudgetFastBurn | kv:errors:ratio_rate5m > 0.1 and kv:errors:ratio_rate1m > 0.1 and on () sum(rate(kv_requests_total[5m])) >= 1
+        ErrorBudgetSpent | kv:errors:ratio_rate1h > 0.01 and on () sum(rate(kv_requests_total[5m])) >= 1
+   PASS ADR-0031 buckets exported
+        0.001 0.002 0.004 0.006 0.008 0.01 0.015 0.02 0.03 0.04 0.05 0.06 0.12 0.25 0.5 1.0 2.0 5.0 +Inf
+   PASS smoke-replica under load
+   INFO p99 compared
+   PASS Prometheus kept its data
+   PASS Loki kept its logs
+   PASS grafana-check after the restart
+# Node A registered a minute or two late again (smoke and grafana-check saw two nodes'
+# replicas; Prometheus soon had all 9 targets, Loki all 7 containers), and again shard-1's
+# first leader was 1b, so both leaders started on node B (10.20.86.104), as in session 1.
+# Twice in M4 now (M3's first deploy had 1a and 2b): whichever node registers first gets
+# a leader, so a late node A leaves both on B. A start-up effect, not chance (M5).
+
+===== [D''] a follower node stopped under workload A, with the new smoke-replica =====
+   run phase: 909 req/s
+   stop-instances at 22:08:35, node 10.20.111.14 (1c, 2c)
+   ReplicaDown firing after: 17 s
+   NodeDown firing after:    18 s
+     ok   every replica on 10.20.111.14 reported down
+     ok   10 puts committed and read back, then deleted, with 10.20.111.14 down
+     starting i-067ec1bbf1b4c614a
+     ok   every replica on 10.20.111.14 back and at or past its leader's last record (shard-1=1:97486 shard-2=1:98484)
+     smoke-replica passed
+   5xx over the drill (85 s): 0
+   read p99 by shard: 11.4 / 10.6 ms; write p99 by shard: 39.1 / 39.8 ms
+# In session 2 the old check failed here after 120 s (D1'); now it passes under the same
+# kind of load. Again no 5xx while a follower node is down.
+
+===== [P] one clean run of workload A: p99 from Prometheus against go-ycsb (ADR-0031) =====
+   run 22:22:45-22:34:27; client: READ p99 13.7 ms (avg 3.7), UPDATE p99 42.9 ms (avg 18.7), 1,424 ops/s
+   read p99:  Prometheus 9.3 ms, client 13.7 ms
+   write p99: Prometheus 41.0 ms, client 42.9 ms
+   write buckets over the run: le 0.03 464,450 | 0.04 495,100 | 0.05 498,222 | 0.06 499,140 | +Inf 500,417
+# Writes: 2 ms apart now; in session 2, before ADR-0031, 55 ms against 38.5 ms. The p99
+# falls in the new 40-50 ms bucket. Reads: the coordinator's 9.3 ms sits in a 2 ms bucket,
+# so the 4.4 ms gap to the client is not the histogram: it is the network from the client
+# to the coordinator and the client itself, which the coordinator can't see. The client's
+# read p99 (13.7 ms) is higher than in session 2 (9.6 ms) and close to the 15 ms SLO: the
+# deployment-to-deployment spread already seen in M3 (6.6-10.3 ms). One run, not three.
+
+===== [M] the monitor stopped and started: data kept (fix in monitor-boot.sh) =====
+   before: Prometheus oldest sample 22:03:08 UTC; Loki lines in the 30 min before: >= 5000
+   monitor stopped at 22:35:13, running at 22:35:31
+   after:  Prometheus oldest sample 22:03:08 UTC; Loki lines in the same 30 min: >= 5000
+# The script's Loki count stops at its query limit (5000), so it shows the old lines are
+# there, not that every one is. Checked on the monitor through SSM right after (22:36:51),
+# because Docker's restart policy brings the old containers back at boot before
+# monitor-boot.sh recreates them, and a check that early could have seen those:
+#   monitor-boot: running grafana loki blackbox alertmanager prometheus   (cloud-init log)
+#   /prometheus created 2026-11-27T22:35:38Z ... /opt/kvmon/data/prometheus->/prometheus
+#   /loki created 2026-11-27T22:35:39Z ... /opt/kvmon/data/loki->/loki
+#   prometheus oldest sample 22:03:08; loki lines in the 25 min before: 970,133
+# Recreated by the boot script 7 s after the start, on the new directories, with the data
+# from 22:03 in them. In session 2 the same restart left Prometheus starting at 18:18:39.
+
+===== [Disk] what keeping the data costs =====
+   /opt/kvmon/data: Prometheus 4.4 MB, Loki 420 MB after ~35 minutes (two benchmark runs)
+   monitor root volume: 8.0 GB, 3.4 GB used, 4.7 GB free
+# Under benchmark load (~900 requests/s, a JSON line per request on coordinator and
+# replicas) Loki grows ≈ 0.8 GB an hour: 4.7 GB lasts ≈ 5-6 hours of steady load. Enough
+# for an M4 session; not for M5's longer load tests. ADR-0029 rated "Loki or Prometheus
+# fill the disk" Low; with these numbers it is Medium for M5 (a bigger monitor volume or
+# fewer request lines at info level). Not changed in M4.
+
+$ make down-app   (run by the author)
+velmakina-kv-app deleted      (only velmakina-kv-network and velmakina-kv-artifacts left)
+
+===== What the lab found, and where it went =====
+- D2 against ADR-0026: one node held both leaders, and the closed-loop client turned
+  14.7 s of 503 into ≈ 0.93% of an hour's requests. -> ADR-0030 (accepted): availability
+  99% per hour. D1' shows the other side of it: a stopped follower node costs nothing.
+- The burn-rate alerts fired on a handful of errors at almost no traffic (S5). -> ADR-0030:
+  budget alerts only at >= 1 request/s; rules_test.yml covers it.
+- Prometheus and Loki lost their data on a lab restart (R1): Prometheus got a new
+  anonymous volume per container, Loki kept its data inside the container. -> monitor-boot.sh
+  puts both on the instance's disk. Checked locally, then in AWS (session 3, [M]).
+- smoke-replica couldn't pass under write load (D1'). -> its target is now each leader's
+  last record 6 s after the node is back. Checked locally under ~390 writes/s (old: FAIL
+  after 123 s, new: ok in 6 s), then in AWS under ~900 requests/s (session 3, [D'']).
+- Two leaders on one node: left for M5 (ADR-0030's runner-up).
+- Write p99 between 30 and 60 ms was interpolated (no bucket in between, ADR-0025). ->
+  ADR-0031: buckets at 40 and 50 ms (and 6, 10, 20); in AWS write p99 41.0 ms against the
+  client's 42.9 ms (session 3, [P]).
+- Grafana's Alertmanager health check (500): Grafana's plugin has no server-side check.
+  -> `make grafana-check` checks it through the proxy; PASS in AWS (session 3, [V]).
+- Loki grows ≈ 0.8 GB an hour under benchmark load on an 8 GB monitor disk: a risk for
+  M5's longer load tests (session 3, [Disk]).

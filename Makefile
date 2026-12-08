@@ -23,8 +23,8 @@ APP_STACK       := velmakina-kv-app
 VERSION  ?= $(shell git rev-parse --short=12 HEAD)
 CFNLINT  := $(if $(wildcard .venv/bin/cfn-lint),.venv/bin/cfn-lint,cfn-lint)
 
-.PHONY: help whoami lint diff up down drift verify rebuild test local-up local-down rebuild-replica smoke \
-        up-artifacts release up-app down-app app-url smoke-aws smoke-replica bench-aws
+.PHONY: help whoami lint diff up down drift verify rebuild test keys local-up local-down rebuild-replica smoke \
+        up-artifacts release up-app down-app app-url smoke-aws smoke-replica bench-aws secrets rotate-keys monitoring-images monitoring-check grafana prometheus
 
 help:            ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | sed 's/:.*##/ —/'
@@ -34,6 +34,7 @@ whoami:          ## which AWS identity is active
 
 lint:            ## static checks on all templates (no AWS calls)
 	$(CFNLINT) infra/*.yaml
+	python3 scripts/check-sg-descriptions.py infra/*.yaml   # EC2's charset; cfn-lint doesn't check it
 
 # diff: create a change set WITHOUT executing it and print what it would do.
 # CREATE if the stack doesn't exist (or only ever had an unexecuted change set), else UPDATE.
@@ -117,7 +118,12 @@ rebuild:         ## timed teardown + rebuild (for docs/m1/recreate-log.md)
 test:            ## go vet + all Go tests (incl. contract test and ring distribution)
 	go vet ./... && go test ./...
 
-local-up:        ## build the image and start coordinator + 2 shards x 3 replicas in Docker
+keys:            ## make local API keys in secrets/ (git-ignored), unless they exist (ADR-0027)
+	@scripts/new-api-keys.sh secrets
+	@mkdir -p secrets/telegram   # telegram_token, telegram_chat_id: see docs/m4/runbook.md
+	@test -s secrets/grafana_password || (umask 077; openssl rand -hex 16 > secrets/grafana_password)
+
+local-up: keys   ## build the image and start coordinator + 2 shards x 3 replicas in Docker
 	docker compose up --build -d
 
 local-down:      ## stop the local cluster (add -v to docker compose down to wipe data)
@@ -133,7 +139,7 @@ rebuild-replica: ## wipe one local replica and resync it from its leader (R=1b)
 	docker compose up -d r$(R)
 
 smoke:           ## the four operations against a running coordinator (BASE=http://...)
-	scripts/smoke.sh $(or $(BASE),http://localhost:8080)
+	KV_API_KEY=$$(cat secrets/ops.key 2>/dev/null) scripts/smoke.sh $(or $(BASE),http://localhost:8080)
 
 # --- M2: releases and the app in AWS (ADR-0009, ADR-0014) --------------------------------
 
@@ -149,7 +155,7 @@ up-artifacts:    ## create/update the S3 artifacts stack (once; it stays)
 # a commit, or AppVersion=<sha> would lie about what runs.
 release:         ## build + upload the image of the current commit (VERSION=<sha>)
 	@set -euo pipefail; \
-	if [ -n "$$(git status --porcelain -- cmd internal go.mod go.sum Dockerfile scripts/node-boot.sh scripts/smoke.sh scripts/smoke-replica.sh)" ]; then \
+	if [ -n "$$(git status --porcelain -- cmd internal go.mod go.sum Dockerfile scripts/node-boot.sh scripts/monitor-boot.sh scripts/smoke.sh scripts/smoke-replica.sh monitoring)" ]; then \
 	  echo "uncommitted changes in app files: commit first, a release is named by its commit"; exit 1; fi; \
 	[ -n "$(BUCKET)" ] || { echo "no artifacts bucket: run make up-artifacts"; exit 1; }; \
 	if $(AWS) s3 ls s3://$(BUCKET)/releases/$(VERSION)/kvnode.tar.gz >/dev/null 2>&1; then \
@@ -159,9 +165,12 @@ release:         ## build + upload the image of the current commit (VERSION=<sha
 	$(AWS) s3 cp scripts/node-boot.sh s3://$(BUCKET)/releases/$(VERSION)/node-boot.sh; \
 	$(AWS) s3 cp scripts/smoke.sh s3://$(BUCKET)/releases/$(VERSION)/smoke.sh; \
 	$(AWS) s3 cp scripts/smoke-replica.sh s3://$(BUCKET)/releases/$(VERSION)/smoke-replica.sh; \
+	$(AWS) s3 cp scripts/monitor-boot.sh s3://$(BUCKET)/releases/$(VERSION)/monitor-boot.sh; \
+	COPYFILE_DISABLE=1 tar --no-xattrs --exclude='._*' -czf - -C monitoring . | $(AWS) s3 cp - s3://$(BUCKET)/releases/$(VERSION)/monitoring.tar.gz; \
 	echo "released $(VERSION) to s3://$(BUCKET)/releases/$(VERSION)/"
 
 BENCH ?= false   # BENCH=true adds the benchmark client instance to the app stack
+MONITORING ?= false   # MONITORING=true adds the monitor and log shipping (ADR-0029)
 EXPECTED_SHARDS ?= 2
 W ?= 2           # write quorum (ADR-0021): 2, or 1 for the benchmark's W = 1 run
 # The AMI is pinned per stack (ADR-0017). IMAGE_ID=ami-... upgrades it deliberately (the
@@ -180,7 +189,7 @@ up-app:          ## deploy the app stack running VERSION (BENCH=true adds the cl
 	else image="ParameterKey=ImageId,ParameterValue=$$($(AWS) ssm get-parameter --name $(AMI_PARAMETER) --query Parameter.Value --output text)"; fi; \
 	echo "AMI: $$image"; \
 	$(MAKE) --no-print-directory up STACK=$(APP_STACK) TEMPLATE=infra/app.yaml \
-	  PARAMS="ParameterKey=AppVersion,ParameterValue=$(VERSION) $(if $(strip $(CLIENT_CIDR)),ParameterKey=AllowedClientCidr$(comma)ParameterValue=$(strip $(CLIENT_CIDR))) ParameterKey=BenchmarkClient,ParameterValue=$(strip $(BENCH)) ParameterKey=ExpectedShards,ParameterValue=$(EXPECTED_SHARDS) ParameterKey=W,ParameterValue=$(strip $(W)) $$image"
+	  PARAMS="ParameterKey=AppVersion,ParameterValue=$(VERSION) $(if $(strip $(CLIENT_CIDR)),ParameterKey=AllowedClientCidr$(comma)ParameterValue=$(strip $(CLIENT_CIDR))) ParameterKey=BenchmarkClient,ParameterValue=$(strip $(BENCH)) ParameterKey=Monitoring,ParameterValue=$(strip $(MONITORING)) ParameterKey=ExpectedShards,ParameterValue=$(EXPECTED_SHARDS) ParameterKey=W,ParameterValue=$(strip $(W)) $$image"
 
 down-app:        ## delete the app stack (end of every lab session: it costs money)
 	@set -euo pipefail; \
@@ -204,7 +213,7 @@ smoke-aws:       ## smoke test on the coordinator via SSM: every node must run V
 	  sleep 10; done; \
 	cmd=$$($(AWS) ssm send-command --instance-ids $$id --document-name AWS-RunShellScript \
 	  --comment "capstone-kv smoke $$ver" \
-	  --parameters "commands=[\"aws s3 cp s3://$(BUCKET)/releases/$$ver/smoke.sh /tmp/smoke.sh --region $(REGION)\",\"bash /tmp/smoke.sh http://localhost:8080 $$ver\"]" \
+	  --parameters "commands=[\"aws s3 cp s3://$(BUCKET)/releases/$$ver/smoke.sh /tmp/smoke.sh --region $(REGION)\",\"export KV_API_KEY=\$$(aws secretsmanager get-secret-value --secret-id velmakina-kv/ops-key --query SecretString --output text --region $(REGION))\",\"bash /tmp/smoke.sh http://localhost:8080 $$ver\"]" \
 	  --query Command.CommandId --output text); \
 	$(AWS) ssm wait command-executed --command-id $$cmd --instance-id $$id || true; \
 	$(AWS) ssm get-command-invocation --command-id $$cmd --instance-id $$id --query StandardOutputContent --output text; \
@@ -225,7 +234,7 @@ smoke-replica:   ## smoke test with one follower per shard down (stops and resta
 	onCoord() { \
 	  cmd=$$($(AWS) ssm send-command --instance-ids $$coord --document-name AWS-RunShellScript \
 	    --comment "capstone-kv smoke-replica $$ver $$1" \
-	    --parameters "commands=[\"aws s3 cp $$script /tmp/smoke-replica.sh --quiet --region $(REGION)\",\"bash /tmp/smoke-replica.sh http://localhost:8080 $$*\"]" \
+	    --parameters "commands=[\"aws s3 cp $$script /tmp/smoke-replica.sh --quiet --region $(REGION)\",\"export KV_API_KEY=\$$(aws secretsmanager get-secret-value --secret-id velmakina-kv/ops-key --query SecretString --output text --region $(REGION))\",\"bash /tmp/smoke-replica.sh http://localhost:8080 $$*\"]" \
 	    --query Command.CommandId --output text); \
 	  for i in $$(seq 100); do \
 	    st=$$($(AWS) ssm get-command-invocation --command-id $$cmd --instance-id $$coord --query Status --output text 2>/dev/null || echo Pending); \
@@ -250,10 +259,76 @@ smoke-replica:   ## smoke test with one follower per shard down (stops and resta
 	onCoord up $$host; \
 	echo "smoke-replica passed"
 
+# secrets (lab session, a write call): creates or updates the API-key secrets (ADR-0027)
+# and the monitor's (Telegram bot, Grafana password; ADR-0029) from the files in secrets/.
+# Values go through file:// so they never appear on a command line or in this output.
+secrets:         ## create/update the velmakina-kv/* secrets from secrets/ (author approves)
+	@set -euo pipefail; \
+	python3 -c 'import json, os; r = lambda f: open(f).read().strip() if os.path.exists(f) else ""; json.dump({k: r(f) for k, f in [("telegram_token", "secrets/telegram/telegram_token"), ("telegram_chat_id", "secrets/telegram/telegram_chat_id"), ("grafana_password", "secrets/grafana_password")]}, open("secrets/monitoring.json", "w"))'; \
+	chmod 600 secrets/monitoring.json; \
+	for pair in api-keys:secrets/api-keys.json ops-key:secrets/ops.key probe-key:secrets/probe.key monitoring:secrets/monitoring.json; do \
+	  name=velmakina-kv/$${pair%%:*} file=$${pair#*:}; \
+	  test -s "$$file" || { echo "$$file missing: run make keys"; exit 1; }; \
+	  if $(AWS) secretsmanager describe-secret --secret-id $$name >/dev/null 2>&1; then \
+	    $(AWS) secretsmanager put-secret-value --secret-id $$name --secret-string file://$$file >/dev/null; echo "updated $$name"; \
+	  else \
+	    $(AWS) secretsmanager create-secret --name $$name --secret-string file://$$file --tags Key=Project,Value=capstone-kv >/dev/null; echo "created $$name"; \
+	  fi; \
+	done
+
+# rotate-keys: after `make secrets` with changed keys, refresh the coordinator's keys file
+# through SSM; the coordinator reloads it within seconds, no restart (ADR-0027).
+rotate-keys:     ## refresh the coordinator's API keys from Secrets Manager
+	@set -euo pipefail; \
+	id=$$($(CFN) describe-stacks --stack-name $(APP_STACK) --query "Stacks[0].Outputs[?OutputKey=='CoordinatorInstanceId'].OutputValue" --output text); \
+	f=/var/lib/kv/coordinator/keys/api-keys.json; \
+	cmd=$$($(AWS) ssm send-command --instance-ids $$id --document-name AWS-RunShellScript --comment "capstone-kv rotate keys" \
+	  --parameters "commands=[\"aws secretsmanager get-secret-value --secret-id velmakina-kv/api-keys --query SecretString --output text --region $(REGION) > $$f.new\",\"chown 65532:65532 $$f.new\",\"mv $$f.new $$f\"]" \
+	  --query Command.CommandId --output text); \
+	$(AWS) ssm wait command-executed --command-id $$cmd --instance-id $$id; \
+	echo "keys file refreshed on $$id"
+
+# --- M4: monitoring (ADR-0029) ----------------------------------------------------------
+
+# monitoring-images (lab session, once): the Alloy image for the private nodes, which have
+# no internet, through the artifacts bucket like the app image.
+ALLOY_IMAGE := grafana/alloy:v1.5.1
+monitoring-images: ## upload the Alloy image to s3://<bucket>/images/ (once)
+	@set -euo pipefail; \
+	if $(AWS) s3 ls s3://$(BUCKET)/images/alloy-v1.5.1.tar.gz >/dev/null 2>&1; then echo "Alloy image already in S3"; exit 0; fi; \
+	docker pull --platform linux/amd64 $(ALLOY_IMAGE); \
+	docker save $(ALLOY_IMAGE) | gzip | $(AWS) s3 cp - s3://$(BUCKET)/images/alloy-v1.5.1.tar.gz; \
+	echo "uploaded $(ALLOY_IMAGE)"
+
+# monitoring-check: the alert rules' unit tests and the configs, with the same tools the
+# images carry (CI runs the rule tests too).
+monitoring-check: ## promtool: the alert rules' unit tests and a rules check (Docker)
+	docker run --rm -v "$(CURDIR)/monitoring:/m" -w /m --entrypoint promtool prom/prometheus:v3.1.0 test rules rules_test.yml
+	docker run --rm -v "$(CURDIR)/monitoring:/m" -w /m --entrypoint promtool prom/prometheus:v3.1.0 check rules rules.yml
+
+# grafana / prometheus: SSM port forwarding to the monitor (no public ingress). Needs the
+# Session Manager plugin for the AWS CLI. Leave it running; Ctrl-C ends it.
+grafana:         ## Grafana of the AWS monitor on http://localhost:3000 (SSM port forwarding)
+	@id=$$($(CFN) describe-stacks --stack-name $(APP_STACK) --query "Stacks[0].Outputs[?OutputKey=='MonitorInstanceId'].OutputValue" --output text); \
+	$(AWS) ssm start-session --target $$id --document-name AWS-StartPortForwardingSession --parameters portNumber=3000,localPortNumber=3000
+
+prometheus:      ## Prometheus of the AWS monitor on http://localhost:9090 (SSM port forwarding)
+	@id=$$($(CFN) describe-stacks --stack-name $(APP_STACK) --query "Stacks[0].Outputs[?OutputKey=='MonitorInstanceId'].OutputValue" --output text); \
+	$(AWS) ssm start-session --target $$id --document-name AWS-StartPortForwardingSession --parameters portNumber=9090,localPortNumber=9090
+
+# grafana-check: Grafana's data sources, each checked the way its plugin supports (the
+# Alertmanager one has no server-side health check), and the dashboard's panels. Locally
+# after `make local-up`; in AWS while `make grafana` runs in another terminal.
+grafana-check:   ## check Grafana's data sources and dashboard on http://localhost:3000
+	python3 scripts/grafana-check.py http://localhost:3000 secrets/grafana_password
+
 # bench-aws: needs the app stack with BENCH=true. Builds kvbench for the client (amd64),
 # uploads it with the workload files and scripts/bench.sh to s3://<bucket>/bench/<sha>/,
 # runs bench.sh on the client through SSM and waits (polling: a full run takes ~40 min,
-# longer than the CLI's built-in waiter). The client can't write to S3 (instance role, M1
+# longer than the CLI's built-in waiter). The poll stops after 250 × 30 s (past the 2 h
+# executionTimeout) or after 10 failed calls in a row: an M4 lab session ended mid-run and
+# the old loop, which read every error as Pending, polled for 3 hours (docs/m4/evidence/
+# aws-deploy.txt). The client can't write to S3 (instance role, M1
 # evidence 63), so the summaries come back in the SSM output; this target saves them to
 # bench-results/<sha>/<time>.txt and uploads that file to S3 with its own credentials.
 RUNS ?= 3
@@ -278,8 +353,11 @@ bench-aws:       ## YCSB A and B on the client in AWS (app stack up with BENCH=t
 	  --parameters "executionTimeout=[\"7200\"],commands=[\"aws s3 cp s3://$(BUCKET)/bench/$(VERSION)/bench.sh /tmp/bench.sh --region $(REGION)\",\"bash /tmp/bench.sh $(BUCKET) $(VERSION) $$url $(RUNS) '$(strip $(WORKLOADS))'\"]" \
 	  --query Command.CommandId --output text); \
 	echo "SSM command $$cmd started $$(date -u +%T) UTC; polling every 30 s"; \
-	while :; do \
-	  status=$$($(AWS) ssm get-command-invocation --command-id $$cmd --instance-id $$client --query Status --output text 2>/dev/null || echo Pending); \
+	errs=0; \
+	for i in $$(seq 250); do \
+	  if status=$$($(AWS) ssm get-command-invocation --command-id $$cmd --instance-id $$client --query Status --output text 2>/dev/null); then errs=0; \
+	  else errs=$$((errs+1)); status=Pending; \
+	    [ $$errs -lt 10 ] || { echo "get-command-invocation failed 10 times in a row (lab credentials expired?): fetch $$cmd later" >&2; exit 1; }; fi; \
 	  case $$status in Pending|InProgress|Delayed) sleep 30;; *) break;; esac; \
 	done; \
 	result=bench-results/$(VERSION)/$$(date -u +%Y%m%dT%H%M%SZ)$(if $(LABEL),-$(LABEL)).txt; mkdir -p bench-results/$(VERSION); \

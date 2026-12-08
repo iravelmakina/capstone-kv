@@ -63,11 +63,16 @@ jobs:
       - name: benchmark client builds (bench/ is its own Go module)
         working-directory: bench
         run: go vet ./... && go build ./...
+      - name: alert rule tests (promtool, ADR-0029)
+        run: docker run --rm -v "$PWD/monitoring:/m" -w /m --entrypoint promtool prom/prometheus:v3.1.0 test rules rules_test.yml
+      - name: MCP server tests (cmd/kvmcp is its own Go module, ADR-0027)
+        working-directory: cmd/kvmcp
+        run: go vet ./... && test -z "$(gofmt -l .)" && go test -race ./...
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - name: cfn-lint
-        run: pip install --quiet cfn-lint && cfn-lint infra/*.yaml
+        run: pip install --quiet cfn-lint && cfn-lint infra/*.yaml && python3 scripts/check-sg-descriptions.py infra/*.yaml
 
   # Everything below runs only for pushes to main (and manual runs on main).
   build:
