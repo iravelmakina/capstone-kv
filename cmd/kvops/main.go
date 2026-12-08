@@ -1,6 +1,6 @@
 // Command kvops is the ops agent (ADR-0034, spec ops-agent).
 //
-//	kvops run       one run: Claude reads alerts, named metrics, the cluster state and the
+//	kvops run       one run: the model reads alerts, named metrics, the cluster state and the
 //	                executor's decisions, and ends with one proposal, which is checked, saved
 //	                under --store, recorded and posted to Alertmanager. Meant to run in its
 //	                container (make ops-agent): no AWS credentials, no admin key, no approvals.
@@ -8,10 +8,12 @@
 //	                approval the executor (kvscale --ops-dir) acts on. Run by the author, on
 //	                the host, never in the agent's container.
 //	kvops eval      the evaluation set (testdata/eval): recorded situations with the expected
-//	                kind; prints each result and the pass rate. Calls the model: billed.
+//	                kind; prints each result and the pass rate. Calls the model.
+//	kvops models    the Gemini models the key can use for generateContent (ADR-0041).
 //
-// Environment: ANTHROPIC_API_KEY (run, eval), KV_STATUS_KEY (an API key with only the status
-// scope; run, approve).
+// The model's provider is chosen per run (ADR-0041): --provider gemini (Gemini API, free
+// tier; GEMINI_API_KEY) or anthropic (ANTHROPIC_API_KEY); default from KVOPS_PROVIDER, else
+// gemini. KV_STATUS_KEY is an API key with only the status scope (run, approve).
 package main
 
 import (
@@ -22,10 +24,12 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
+	"google.golang.org/genai"
 
 	"github.com/iravelmakina/capstone-kv/internal/ops"
 )
@@ -41,7 +45,9 @@ func main() {
 	coord := fs.String("coordinator", "http://localhost:8080", "coordinator base URL")
 	am := fs.String("alertmanager", "", "Alertmanager base URL to post the proposal to; empty = don't")
 	execLog := fs.String("executor-log", "", "kvscale's JSON log, for its decisions")
-	model := fs.String("model", defaultModel, "Claude model")
+	provider := fs.String("provider", envOr("KVOPS_PROVIDER", "gemini"), "model provider: gemini or anthropic (ADR-0041)")
+	model := fs.String("model", "", "model id (default: "+defaultGeminiModel+" on gemini, "+defaultModel+" on anthropic)")
+	pause := fs.Duration("pause", -1, "pause between evaluation situations (default 30s on gemini, 0 on anthropic)")
 	evalDir := fs.String("eval-dir", "testdata/eval", "evaluation situations (eval)")
 	approver := fs.String("approver", os.Getenv("USER"), "who approves (approve)")
 	fs.Parse(args)
@@ -51,8 +57,8 @@ func main() {
 	case "run":
 		tb := ops.Toolbox{Prometheus: *prom, Coordinator: *coord, StatusKey: os.Getenv("KV_STATUS_KEY"), ExecutorLog: *execLog}
 		id := "p-" + time.Now().UTC().Format("20060102-150405")
-		client := anthropic.NewClient()
-		run, err := runAgent(ctx, &client.Beta.Messages, tb, *model, id, time.Now)
+		r, _ := newRunner(ctx, *provider, model)
+		run, err := r(ctx, tb, id, time.Now)
 		s := ops.Store{Dir: *store}
 		if err != nil {
 			run.Error = err.Error()
@@ -99,14 +105,67 @@ func main() {
 		fmt.Println("approved; the executor (kvscale --ops-dir) acts on it after checking its guards again")
 
 	case "eval":
-		client := anthropic.NewClient()
-		if err := runEval(ctx, &client.Beta.Messages, *model, *evalDir); err != nil {
+		r, _ := newRunner(ctx, *provider, model)
+		if *pause < 0 {
+			*pause = map[bool]time.Duration{true: 30 * time.Second}[*provider == "gemini"]
+		}
+		if err := runEval(ctx, r, *provider, *model, *evalDir, *pause, time.Sleep); err != nil {
 			fail("%v", err)
+		}
+
+	case "models":
+		_, client := newRunner(ctx, "gemini", model)
+		for m, err := range client.Models.All(ctx) {
+			if err != nil {
+				fail("list models: %v", err)
+			}
+			if slices.Contains(m.SupportedActions, "generateContent") {
+				fmt.Printf("%-45s %s\n", strings.TrimPrefix(m.Name, "models/"), m.DisplayName)
+			}
 		}
 
 	default:
 		usage()
 	}
+}
+
+// newRunner returns the run function for the provider and sets *model to its default if
+// empty; for gemini it also returns the client (for kvops models).
+func newRunner(ctx context.Context, provider string, model *string) (runner, *genai.Client) {
+	switch provider {
+	case "anthropic":
+		if *model == "" {
+			*model = defaultModel
+		}
+		client := anthropic.NewClient()
+		return func(ctx context.Context, tools Tools, id string, now func() time.Time) (*Run, error) {
+			return runAgent(ctx, &client.Beta.Messages, tools, *model, id, now)
+		}, nil
+	case "gemini":
+		if *model == "" {
+			*model = defaultGeminiModel
+		}
+		key := os.Getenv("GEMINI_API_KEY")
+		if key == "" {
+			fail("set GEMINI_API_KEY (make ops-agent reads it from secrets/gemini.key)")
+		}
+		client, err := genai.NewClient(ctx, &genai.ClientConfig{APIKey: key, Backend: genai.BackendGeminiAPI})
+		if err != nil {
+			fail("gemini client: %v", err)
+		}
+		return func(ctx context.Context, tools Tools, id string, now func() time.Time) (*Run, error) {
+			return runGemini(ctx, client.Models, tools, *model, id, now, time.Sleep)
+		}, client
+	}
+	fail("unknown provider %q: gemini or anthropic", provider)
+	return nil, nil
+}
+
+func envOr(name, def string) string {
+	if v := os.Getenv(name); v != "" {
+		return v
+	}
+	return def
 }
 
 // checkContext reads what ops.Check needs: the cluster state (status key) and whether the
@@ -178,7 +237,7 @@ func notify(ctx context.Context, am string, p ops.Proposal) error {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: kvops run|approve ID|eval [flags]")
+	fmt.Fprintln(os.Stderr, "usage: kvops run|approve ID|eval|models [flags]")
 	os.Exit(2)
 }
 

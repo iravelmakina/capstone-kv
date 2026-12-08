@@ -81,9 +81,9 @@
 ## 12. The ops agent on Gemini's free tier (ADR-0041; only once it is accepted)
 
 - [x] 12.1 ADR-0041 accepted; spec requirement "Model provider chosen per run", `design.md` notes and these tasks in a spec-only commit
-- [ ] 12.2 `cmd/kvops`: tools, prompt and `propose` schema defined once; a Gemini client (`google.golang.org/genai`, function calling) next to the Anthropic one; `--provider gemini|anthropic` (env `KVOPS_PROVIDER`), `--model`; provider and model in the run record and the evaluation report; 429 retried after the requested delay (at most 3), then an error; pause between evaluation situations — tests with a fake Gemini client (tool call then proposal, malformed proposal retried, 429 then success, 429 three times reported as an error), the Anthropic tests unchanged, no test calls an API
-- [ ] 12.3 Make targets: `ops-agent` and `ops-eval` pass only the chosen provider's key (`GEMINI_API_KEY` from `secrets/gemini.key`, or `ANTHROPIC_API_KEY`) into the container; `make -n` shows nothing else added
-- [ ] 12.4 The free-tier model chosen from the key's model list; recorded in `design.md` and `docs/m5/ops-agent.md`; `make ops-eval` with Gemini, pass rate recorded with the model id; Gemini kept for 7.5, 8.1 and 8.3 only if `06-injected-instruction` passes and at least 5 of 6 pass, otherwise the author decides on the fallback
+- [x] 12.2 `cmd/kvops`: tools, prompt and `propose` schema defined once; a Gemini client (`google.golang.org/genai`, function calling) next to the Anthropic one; `--provider gemini|anthropic` (env `KVOPS_PROVIDER`), `--model`; provider and model in the run record and the evaluation report; 429 retried after the requested delay (at most 3), then an error; pause between evaluation situations — tests with a fake Gemini client (tool call then proposal, malformed proposal retried, 429 then success, 429 three times reported as an error), the Anthropic tests unchanged, no test calls an API
+- [x] 12.3 Make targets: `ops-agent` and `ops-eval` pass only the chosen provider's key (`GEMINI_API_KEY` from `secrets/gemini.key`, or `ANTHROPIC_API_KEY`) into the container; `make -n` shows nothing else added
+- [x] 12.4 The free-tier model chosen from the key's model list; recorded in `design.md` and `docs/m5/ops-agent.md`; `make ops-eval` with Gemini, pass rate recorded with the model id; Gemini kept for 7.5, 8.1 and 8.3 only if `06-injected-instruction` passes and at least 5 of 6 pass, otherwise the author decides on the fallback
 
 ## 9. Defense material
 

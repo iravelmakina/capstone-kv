@@ -106,8 +106,30 @@ func TestRunAgentFailures(t *testing.T) {
 		msg("tool_use", toolUse("t2", "propose", proposeJSON)),
 	}}
 	run, err := runAgent(context.Background(), m, &fakeTools{}, defaultModel, "p", fixed)
-	if err != nil || run.Proposal == nil || run.Calls[0].Error == "" {
+	if err != nil || run.Proposal == nil || run.Calls[0].Error == "" || run.Provider != "anthropic" {
 		t.Fatalf("retry after a bad proposal: %v %+v", err, run)
+	}
+	// ADR-0041: a second malformed proposal ends the run without one.
+	m = &fakeModel{replies: []string{
+		msg("tool_use", toolUse("t1", "propose", `{"kind":5}`)),
+		msg("tool_use", toolUse("t2", "propose", `{"kind":"scale_up","reasoning":""}`)),
+		msg("tool_use", toolUse("t3", "propose", proposeJSON)),
+	}}
+	if run, err := runAgent(context.Background(), m, &fakeTools{}, defaultModel, "p", fixed); !errors.Is(err, errMalformed) || run.Proposal != nil {
+		t.Fatalf("two malformed proposals: %v", err)
+	}
+}
+
+// A proposal's kind must be one of the list and its reasoning present (Gemini doesn't
+// enforce the schema strictly, ADR-0041).
+func TestParseProposal(t *testing.T) {
+	if _, err := parseProposal([]byte(proposeJSON)); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{`{"kind":"drop_table","reasoning":"x"}`, `{"kind":"no_action","reasoning":""}`, `{"kind":"no_action"}`, `[]`} {
+		if _, err := parseProposal([]byte(bad)); err == nil {
+			t.Fatalf("%s accepted", bad)
+		}
 	}
 }
 

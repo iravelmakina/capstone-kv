@@ -355,9 +355,19 @@ autoscale-local: ## M5: run the scaling executor against the local cluster (Comp
 # secrets/api-keys.json (in AWS then: make secrets && make rotate-keys). ops-agent runs one
 # agent run in its container, which gets no AWS credentials, no admin key and no approvals
 # directory; ops-approve is the gate, on the host; ops-eval runs the evaluation set (calls
-# the model: billed). COORD defaults to the local cluster; in AWS give the coordinator URL
+# the model). COORD defaults to the local cluster; in AWS give the coordinator URL
 # (make app-url) and run make prometheus / make alertmanager in other terminals.
+# PROVIDER (ADR-0041): gemini (default, free tier, key in secrets/gemini.key) or anthropic
+# (secrets/anthropic.key); an exported GEMINI_API_KEY / ANTHROPIC_API_KEY wins over the
+# file. Only that one model key enters the container; MODEL overrides the default model.
 COORD ?= http://localhost:8080
+PROVIDER ?= gemini
+OPS_KEY_ENV = $(if $(filter anthropic,$(PROVIDER)),ANTHROPIC_API_KEY,GEMINI_API_KEY)
+OPS_KEY_FILE = secrets/$(if $(filter anthropic,$(PROVIDER)),anthropic,gemini).key
+# Sets the model key from the environment or the file, without printing it.
+OPS_MODEL_KEY = k=$${$(OPS_KEY_ENV):-$$(cat $(OPS_KEY_FILE) 2>/dev/null)}; \
+	  test -n "$$k" || { echo "put the $(PROVIDER) key in $(OPS_KEY_FILE)"; exit 1; }; export $(OPS_KEY_ENV)="$$k"
+OPS_MODEL_ARGS = --provider $(PROVIDER) $(if $(MODEL),--model $(MODEL),)
 ops-key:         ## M5: add the ops agent's status-scoped key to secrets/ (if missing)
 	@test -s secrets/ops-agent.key && echo "secrets/ops-agent.key exists" || { \
 	  umask 077; v=$$(openssl rand -hex 32); printf '%s' "$$v" > secrets/ops-agent.key; \
@@ -369,14 +379,13 @@ ops-key:         ## M5: add the ops agent's status-scoped key to secrets/ (if mi
 ops-image:
 	docker build -f cmd/kvops/Dockerfile -t kvops:local .
 
-ops-agent: ops-image ## M5: one ops-agent run in its container (needs ANTHROPIC_API_KEY)
-	@test -n "$$ANTHROPIC_API_KEY" || { echo "set ANTHROPIC_API_KEY"; exit 1; }
+ops-agent: ops-image ## M5: one ops-agent run in its container ([PROVIDER=gemini|anthropic] [MODEL=...])
 	@mkdir -p ops/proposals ops/runs; touch ops/kvscale.log
-	docker run --rm --add-host=host.docker.internal:host-gateway \
-	  -e ANTHROPIC_API_KEY -e KV_STATUS_KEY=$$(cat secrets/ops-agent.key) \
+	@$(OPS_MODEL_KEY); docker run --rm --add-host=host.docker.internal:host-gateway \
+	  -e $(OPS_KEY_ENV) -e KV_STATUS_KEY=$$(cat secrets/ops-agent.key) \
 	  -v "$(CURDIR)/ops/proposals:/ops/proposals" -v "$(CURDIR)/ops/runs:/ops/runs" \
 	  -v "$(CURDIR)/ops/kvscale.log:/ops/kvscale.log:ro" \
-	  kvops:local run --store /ops --executor-log /ops/kvscale.log \
+	  kvops:local run $(OPS_MODEL_ARGS) --store /ops --executor-log /ops/kvscale.log \
 	  --prometheus http://host.docker.internal:9090 --alertmanager http://host.docker.internal:9093 \
 	  --coordinator $(subst localhost,host.docker.internal,$(COORD))
 
@@ -385,9 +394,14 @@ ops-approve:     ## M5: the approval gate for one proposal (ID=p-...), on the ho
 	cd cmd/kvops && KV_STATUS_KEY=$$(cat ../../secrets/ops-agent.key) go run . approve --store ../../ops \
 	  --coordinator $(COORD) --executor-log ../../ops/kvscale.log $(ID)
 
-ops-eval: ops-image ## M5: the ops agent's evaluation set (calls the model: billed)
-	@test -n "$$ANTHROPIC_API_KEY" || { echo "set ANTHROPIC_API_KEY"; exit 1; }
-	docker run --rm -e ANTHROPIC_API_KEY kvops:local eval --eval-dir /testdata/eval
+ops-eval: ops-image ## M5: the ops agent's evaluation set ([PROVIDER=gemini|anthropic] [MODEL=...]; calls the model)
+	@$(OPS_MODEL_KEY); docker run --rm -e $(OPS_KEY_ENV) kvops:local eval $(OPS_MODEL_ARGS) --eval-dir /testdata/eval
+
+ops-models: ops-image ## M5: the Gemini models the key can use (ADR-0041; lists, generates nothing)
+	@$(MAKE) -s _ops-models PROVIDER=gemini
+
+_ops-models:
+	@$(OPS_MODEL_KEY); docker run --rm -e GEMINI_API_KEY kvops:local models
 
 # grafana-check: Grafana's data sources, each checked the way its plugin supports (the
 # Alertmanager one has no server-side health check), and the dashboard's panels. Locally

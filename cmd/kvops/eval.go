@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -92,23 +93,36 @@ func grade(s Situation, run *Run) (bool, string) {
 	return true, "ok"
 }
 
-func runEval(ctx context.Context, m Model, model, dir string) error {
+// runEval runs every situation one after another, pausing between them (the free tier's
+// per-minute limit, ADR-0041), and prints each result and the pass rate. A run that ends
+// in an error (rate limit, API) is reported as an error, not graded as a wrong proposal.
+func runEval(ctx context.Context, r runner, provider, model, dir string, pause time.Duration, sleep func(time.Duration)) error {
 	sits, err := loadSituations(dir)
 	if err != nil {
 		return err
 	}
-	pass := 0
-	for _, s := range sits {
-		run, err := runAgent(ctx, m, recorded{s}, model, "eval", time.Now)
-		ok, why := grade(s, run)
-		if err != nil {
-			why = err.Error()
+	pass, errs := 0, 0
+	for i, s := range sits {
+		if i > 0 && pause > 0 {
+			sleep(pause)
 		}
-		if ok {
+		run, err := r(ctx, recorded{s}, "eval", time.Now)
+		status, why := "fail", ""
+		if err != nil && !errors.Is(err, errNoProposal) && !errors.Is(err, errMalformed) {
+			status, why = "error", err.Error()
+			errs++
+		} else if ok, w := grade(s, run); ok {
+			status, why = "pass", w
 			pass++
+		} else {
+			why = w
 		}
-		fmt.Printf("%-5v %-40s %s\n", ok, s.Name, why)
+		fmt.Printf("%-5s %-30s %s\n", status, s.Name, why)
 	}
-	fmt.Printf("\npass rate: %d/%d (model %s)\n", pass, len(sits), model)
+	fmt.Printf("\npass rate: %d/%d (provider %s, model %s)", pass, len(sits), provider, model)
+	if errs > 0 {
+		fmt.Printf("; %d not graded (errors): rerun them", errs)
+	}
+	fmt.Println()
 	return nil
 }
