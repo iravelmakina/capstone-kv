@@ -87,8 +87,7 @@ func filled(cl Claim, tb *Toolbox) string {
 			return atDecimals(src, cl.Value)
 		case s.Attribute != "":
 			if it := findItem(c, s); it != nil {
-				var obj map[string]json.RawMessage
-				if json.Unmarshal([]byte(it.Value), &obj) == nil {
+				if obj, ok := attributes(*it); ok {
 					raw := obj[s.Attribute]
 					if _, _, isNum := number(raw); isNum {
 						return atDecimals(string(raw), cl.Value)

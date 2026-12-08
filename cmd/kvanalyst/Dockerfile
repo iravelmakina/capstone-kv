@@ -18,6 +18,7 @@ RUN cd cmd/kvanalyst && go mod download && \
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/kvmcp /kvmcp
 COPY --from=build /out/kvanalyst /kvanalyst
+COPY cmd/kvanalyst/testdata /testdata
 WORKDIR /work
 USER nonroot:nonroot
 ENTRYPOINT ["/kvanalyst"]

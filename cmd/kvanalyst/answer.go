@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"math"
 	"regexp"
@@ -194,13 +193,17 @@ func findItem(c *Call, s Source) *Item {
 
 // checkAttribute: the attribute is in the item's value, and equals the claim's value.
 func checkAttribute(i int, cl Claim, s Source, it *Item, fail func(int, string, ...any)) {
-	var obj map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(it.Value), &obj); err != nil {
-		fail(i, "%s: its value can't be read (truncated or not an object), so %s can't be checked", it.key(), s.Attribute)
+	obj, ok := attributes(*it)
+	if !ok {
+		fail(i, "%s: its value isn't a JSON object, so %s can't be checked", it.key(), s.Attribute)
 		return
 	}
 	raw, ok := obj[s.Attribute]
-	if !ok {
+	switch {
+	case !ok && it.Truncated:
+		fail(i, "%s was truncated at 16 KB before %q: it can't be checked", it.key(), s.Attribute)
+		return
+	case !ok:
 		fail(i, "%s has no attribute %q", it.key(), s.Attribute)
 		return
 	}

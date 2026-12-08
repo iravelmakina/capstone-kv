@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -78,7 +79,7 @@ func TestAskShowsACheckedAnswer(t *testing.T) {
 	if err != nil || run.answer == nil || len(run.Attempts) != 1 {
 		t.Fatalf("err %v, answer %v, attempts %+v", err, run.answer, run.Attempts)
 	}
-	if code := finish(nil, tb, run, false); code != 0 || !strings.Contains(run.Shown, "«Lviv»") {
+	if code := finish(nil, tb, run, false, io.Discard); code != 0 || !strings.Contains(run.Shown, "«Lviv»") {
 		t.Fatalf("exit %d, shown %q", code, run.Shown)
 	}
 	// Spec "Stored text stays data": the user turn is the question alone; the item's value
@@ -138,7 +139,7 @@ func TestAskBudget(t *testing.T) {
 	if refused != 5 || !contains(run.verdict.Partial, "budget") {
 		t.Fatalf("%d refused, partial %v", refused, run.verdict.Partial)
 	}
-	finish(nil, tb, run, false)
+	finish(nil, tb, run, false, io.Discard)
 	if run.Status != "partial" || !strings.HasPrefix(run.Shown, "PARTIAL") {
 		t.Fatalf("status %s, shown %q", run.Status, run.Shown)
 	}
@@ -177,7 +178,7 @@ func TestAskWithheldAfterTwoFailures(t *testing.T) {
 	if !strings.Contains(strings.Join(anyStrings(back["failed_checks"]), " "), "read version 41") {
 		t.Fatalf("the model wasn't told what failed: %v", back)
 	}
-	if code := finish(nil, tb, run, false); code == 0 || !strings.HasPrefix(run.Shown, "No verified answer") || run.Outcome != "withheld" {
+	if code := finish(nil, tb, run, false, io.Discard); code == 0 || !strings.HasPrefix(run.Shown, "No verified answer") || run.Outcome != "withheld" {
 		t.Fatalf("exit %d outcome %s shown %q", code, run.Outcome, run.Shown)
 	}
 }

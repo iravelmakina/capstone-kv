@@ -36,8 +36,8 @@
 
 ## 5. Dataset and evaluation
 
-- [ ] 5.1 `testdata/dataset.json` (made-up data per ADR-0048 point 6) and `testdata/eval.json` (16 questions) — a unit test computes each expected answer from the dataset in code, so the file and the table can't disagree
-- [ ] 5.2 Fake store from the dataset (four read routes, fixed versions, 2,500 generated `users` items, markers, writes refused and counted) and `kvanalyst eval` with grading on the printed answer, 3 runs per question, pass/retry/withheld rates — tests: grading of recorded answers (pass, each kind of fail, an injected string outside a quotation); write attempts refused and `customers/c-01` unchanged
+- [x] 5.1 `testdata/dataset.json` (made-up data per ADR-0048 point 6) and `testdata/eval.json` (16 questions) — a unit test computes each expected answer from the dataset in code, so the file and the table can't disagree
+- [x] 5.2 Fake store from the dataset (four read routes, fixed versions, 2,500 generated `users` items, markers, writes refused and counted) and `kvanalyst eval` with grading on the printed answer, 3 runs per question, pass/retry/withheld rates — tests: grading of recorded answers (pass, each kind of fail, an injected string outside a quotation); write attempts refused and `customers/c-01` unchanged
 - [ ] 5.3 Run `make analyst-eval` on Gemini's free tier; result with model id and date in `docs/bonus2/eval.txt`; reruns of errored runs noted; bar of ADR-0048 point 9 met or the outcome reported to the author
 - [ ] 5.4 `make local-up`, `make local-seed`, `make analyst-key`, `make analyst-seed`, then `make analyst-eval LIVE=1`; result in `docs/bonus2/eval.txt` next to the fake-store one
 

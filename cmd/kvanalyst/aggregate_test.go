@@ -72,6 +72,26 @@ func TestArgmaxTies(t *testing.T) {
 	}
 }
 
+// A truncated value: the attributes whole before the cut are read; one cut at the end, or
+// past the cut, isn't.
+func TestTruncatedAttributes(t *testing.T) {
+	it := Item{Value: `{"city":"Lviv","amount":12.50,"notes":"xxxx`, Truncated: true}
+	obj, ok := attributes(it)
+	if !ok || literal(obj["city"]) != "Lviv" || string(obj["amount"]) != "12.50" || obj["notes"] != nil {
+		t.Fatalf("attributes %v", obj)
+	}
+	if obj, _ := attributes(Item{Value: `{"city":"Lviv","amount":2`, Truncated: true}); obj["amount"] != nil {
+		t.Fatal("a number at the cut was read")
+	}
+	if _, ok := attributes(Item{Value: `{"a":1`}); ok {
+		t.Fatal("a broken value that wasn't truncated was read")
+	}
+	r := compute(AggInput{Op: "count", GroupBy: "city"}, []Item{it, {Value: `{"notes":"yy`, Truncated: true}})
+	if r.Groups["Lviv"] != "1" || len(r.Skipped) != 1 || !strings.Contains(r.Skipped[0].Reason, "before city") {
+		t.Fatalf("groups %v skipped %v", r.Groups, r.Skipped)
+	}
+}
+
 // Skipped items (missing attribute, truncated value) are reported with the reason; the
 // basis holds the items used, with versions.
 func TestSkippedAndBasis(t *testing.T) {

@@ -122,10 +122,10 @@ func TestPartialSetByCode(t *testing.T) {
 	f.items["customers/c-10"] = big
 	tb := open(t, f)
 	run(t, tb, 1, "read_item", `{"table":"customers","partitionKey":"c-10"}`)
-	run(t, tb, 1, "aggregate", `{"table":"customers","op":"count"}`)
+	run(t, tb, 1, "aggregate", `{"table":"customers","op":"count","where":[{"attribute":"city","op":"=","value":"Kyiv"}]}`)
 	run(t, tb, 1, "list_items", `{"table":"orders","partitionKey":"c-02","limit":1}`)
 
-	v := check(answer(t, `{"status":"answered","claims":[{"text":"There are {value} customers.","value":"2","sources":[{"call":"c2"}]}]}`), tb, 2)
+	v := check(answer(t, `{"status":"answered","claims":[{"text":"Kyiv has {value} customer.","value":"1","sources":[{"call":"c2"}]}]}`), tb, 2)
 	if !v.OK() || !contains(v.Partial, "left out 1 item") {
 		t.Errorf("count with a truncated item skipped: failures %v partial %v", v.Failures, v.Partial)
 	}

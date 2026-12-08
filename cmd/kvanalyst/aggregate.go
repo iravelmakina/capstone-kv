@@ -156,13 +156,13 @@ func compute(in AggInput, items []Item) *AggResult {
 	var best float64
 	decimals := 0
 	for _, it := range items {
-		var obj map[string]json.RawMessage
-		if err := json.Unmarshal([]byte(it.Value), &obj); err != nil || obj == nil {
-			reason := "value isn't a JSON object"
-			if it.Truncated {
-				reason = "value truncated at 16 KB"
-			}
-			res.Skipped = append(res.Skipped, Skip{Key: it.key(), Reason: reason})
+		obj, ok := attributes(it)
+		if !ok {
+			res.Skipped = append(res.Skipped, Skip{Key: it.key(), Reason: "value isn't a JSON object"})
+			continue
+		}
+		if missing := unreadable(it, obj, in); missing != "" { // past the 16 KB cut: can't decide
+			res.Skipped = append(res.Skipped, Skip{Key: it.key(), Reason: "value truncated at 16 KB before " + missing})
 			continue
 		}
 		if !matches(in.Where, obj) {
@@ -266,6 +266,60 @@ func compute(in AggInput, items []Item) *AggResult {
 		}
 	}
 	return res
+}
+
+// attributes are an item's top-level attributes. For a value truncated at 16 KB (no longer
+// valid JSON) they are those that come whole before the cut; ok is false when the value
+// isn't a JSON object at all.
+func attributes(it Item) (map[string]json.RawMessage, bool) {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(it.Value), &obj); err == nil {
+		return obj, obj != nil
+	}
+	if !it.Truncated {
+		return nil, false
+	}
+	dec := json.NewDecoder(strings.NewReader(it.Value))
+	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
+		return nil, false
+	}
+	obj = map[string]json.RawMessage{}
+	for dec.More() {
+		t, err := dec.Token()
+		k, isKey := t.(string)
+		if err != nil || !isKey {
+			break
+		}
+		var raw json.RawMessage
+		if dec.Decode(&raw) != nil {
+			break // this attribute's value runs past the cut
+		}
+		// A number or literal at the very end may itself be cut ("amount":2 from 25): keep an
+		// attribute only if something follows it.
+		if strings.TrimLeft(it.Value[dec.InputOffset():], " \t\r\n") == "" {
+			break
+		}
+		obj[k] = raw
+	}
+	return obj, true
+}
+
+// unreadable names an attribute aggregate needs that a truncated item doesn't show (it may
+// sit past the cut); "" when every needed attribute is there, or the item isn't truncated.
+func unreadable(it Item, obj map[string]json.RawMessage, in AggInput) string {
+	if !it.Truncated {
+		return ""
+	}
+	need := []string{in.Attribute, in.GroupBy}
+	for _, w := range in.Where {
+		need = append(need, w.Attribute)
+	}
+	for _, a := range need {
+		if _, ok := obj[a]; a != "" && !ok {
+			return a
+		}
+	}
+	return ""
 }
 
 // itemName names an item within its table: the partition key, and the sort key if any.
