@@ -1,0 +1,130 @@
+M5 lab session 5 — 2026-12-08 (times UTC; kvscale's own lines are in CET, +01:00)
+Run by Claude Code (Opus 5.5) on the author's instructions ("Так, запускай": release,
+deploy, tasks 8.1, 8.3, 11.6, then down-app). The author started the lab and refreshed the
+credentials (sts: assumed-role/voclabs). Account ID masked as <ACCOUNT_ID>. Ops agent on
+Gemini's free tier, gemini-3.5-flash-lite (ADR-0041).
+
+== Release and deploy
+make release: 3431b7cf70bc uploaded to s3://velmakina-kv-artifacts-<ACCOUNT_ID>/releases/.
+CONFIRM=yes make up-app MONITORING=true BENCH=true: CREATE_COMPLETE 17:36:20.
+Secrets checked before (read only, values not printed): velmakina-kv/api-keys holds the
+same five keys as secrets/api-keys.json, ops-agent (status scope) included.
+make prometheus / make alertmanager forwarded: coordinator 1 up, replica 6 up, probe 1 up,
+prometheus 1 up.
+
+== Task 11.6: bash scripts/m5-lab-check.sh (17:37:55-17:40:31)
+===== [S] smoke test (waits for the nodes) (17:37:55 UTC) =====
+   ok   coordinator version (3431b7cf70bc)
+   ok   shard http://10.20.77.29:8081 version (3431b7cf70bc)
+   ok   shard http://10.20.87.178:8081 version (3431b7cf70bc)
+   ok   shard http://10.20.102.46:8081 version (3431b7cf70bc)
+   ok   shard http://10.20.77.29:8082 version (3431b7cf70bc)
+   ok   shard http://10.20.87.178:8082 version (3431b7cf70bc)
+   ok   shard http://10.20.102.46:8082 version (3431b7cf70bc)
+   smoke test passed against http://localhost:8080
+   SSM status: Success
+   => PASS smoke-aws (set list on 8090)
+
+===== [I] ADR-0040: who reaches the coordinator's internal API (17:38:07 UTC) =====
+   sets before: [["shard-1", "1a", 1], ["shard-2", "2b", 1]]
+   from MON: heartbeat on 8080, set list on 8080, set list on 8090 = 404 404 000
+   => PASS MON: internal routes 404 on 8080, 8090 unreachable
+   from CLIENT: heartbeat on 8080, set list on 8080, set list on 8090 = 404 404 000
+   => PASS CLIENT: internal routes 404 on 8080, 8090 unreachable
+
+aws: [ERROR]: An error occurred (InvalidInstanceId) when calling the SendCommand operation: Instances not in a valid state for account
+   from node A: set list on 8090 = send-command failed
+   => FAIL node A: set list on 8090 = send-command failed
+   from this laptop: set list on 8090 = 000, forget without a key = 401
+   => PASS laptop: 8090 unreachable, forget needs a key
+   sets after:  [["shard-1", "1a", 1], ["shard-2", "2b", 1]]
+   => PASS membership unchanged
+
+===== [R] task 10.8: coordinator restarts keep leaders and epochs (17:38:38 UTC) =====
+   restart 1: before [["shard-1", "1a", 1], ["shard-2", "2b", 1]]
+              after  [["shard-1", "1a", 1], ["shard-2", "2b", 1]]
+   => PASS restart 1 kept leaders and epochs
+   restart 2: before [["shard-1", "1a", 1], ["shard-2", "2b", 1]]
+              after  [["shard-1", "1a", 1], ["shard-2", "2b", 1]]
+   => PASS restart 2 kept leaders and epochs
+   restart 3: before [["shard-1", "1a", 1], ["shard-2", "2b", 1]]
+              after  [["shard-1", "1a", 1], ["shard-2", "2b", 1]]
+   => PASS restart 3 kept leaders and epochs
+
+===== [summary] results (17:40:31 UTC) =====
+   PASS smoke-aws (set list on 8090)
+   PASS MON: internal routes 404 on 8080, 8090 unreachable
+   PASS CLIENT: internal routes 404 on 8080, 8090 unreachable
+   FAIL node A: set list on 8090 = send-command failed
+   PASS laptop: 8090 unreachable, forget needs a key
+   PASS membership unchanged
+   PASS restart 1 kept leaders and epochs
+   PASS restart 2 kept leaders and epochs
+   PASS restart 3 kept leaders and epochs
+   log: bench-results/3431b7cf70bc/20261208T173755Z-m5-lab-check.txt
+
+The one FAIL is the script, not the store: node A is in a private subnet whose only exit
+is the S3 gateway endpoint (ADR-0005), so it never registers with SSM
+(describe-instance-information lists only the coordinator, monitor and client) and
+send-command to it fails with InvalidInstanceId. The script was checked locally with SSM
+replaced by a local shell, which hid this. What the check wanted to show (port 8090 answers
+the replica hosts) holds from the coordinator's side: replicas send heartbeats only to
+8090 (ADR-0040), and at 17:42:52 GET /v1/admin/cluster (status key) showed all six
+replicas available, nothing down; kv_node_leaders: 10.20.77.29=1, 10.20.87.178=1,
+10.20.102.46=0. Follow-up: the script's node-A step can't run over SSM.
+
+== Task 8.1: leader placement through an approved proposal (17:43-17:48)
+kvscale: make autoscale AUTOSCALE=no (executes approvals only).
+Setup, by hand, because failover never co-locates leaders (ADR-0036 picks a node that
+leads nothing, session 1): shard-2's leader moved to node A with the admin API.
+17:43:29 POST /v1/admin/shards/shard-2/leader {"to":"2a"} -> 200 {"epoch":2,"leader":"2a","shard":"shard-2"}
+          node A (10.20.77.29) now leads shard-1 (1a) and shard-2 (2a)
+17:43:34 LeadersColocated pending; 17:45:37 firing
+
+Agent run 1, 17:45:45: Google answered 503 "high demand" (no tool called).
+Agent run 2, 17:46:05: a wrong proposal, rejected at the gate:
+Proposal p-20261208-174606 (0s ago): scale_up shard-3 -> scale_up (autoscaler: off)
+Reasoning: The autoscaling executor has autoscaling turned off ('autoscale': false), which requires manual scaling intervention or enabling the executor.
+Expected effect: Scale up capacity by adding a shard when scaling is needed
+Risk of acting: May provision resources when not strictly necessary if load is low.
+Risk of not acting: The cluster cannot automatically scale out under increased load.
+Evidence:
+  - get_executor_decisions = autoscale: false (at 2026-12-08T17:46:16Z)
+To approve: make ops-approve ID=p-20261208-174606 (within 10m0s)
+  It had called get_alerts (LeadersColocated firing), get_cluster and
+  get_executor_decisions; the executor log it read still held this afternoon's local-demo
+  decisions (ops/kvscale.log is shared), e.g. "autoscaling off (it would leave ... at 0
+  req/s)", next to the AWS ones.
+  17:46:30 make ops-approve ID=p-20261208-174606, answered "no": "kvops: not approved".
+  kvscale stopped, its log renamed (ops/kvscale-until-20261208T1747Z.log), kvscale started
+  again with a fresh log.
+Agent run 3, 17:47:25:
+Proposal p-20261208-174727 (0s ago): transfer_leader shard-2 -> 2b
+Reasoning: The alert LeadersColocated is firing because node 10.20.77.29 currently hosts leaders for both shard-1 (replica 1a) and shard-2 (replica 2a). Shard-2 has a live, caught-up follower (replica 2b on node 10.20.87.178) sitting on a node that leads no shards. Therefore, we should transfer the leadership of shard-2 to replica 2b.
+Expected effect: Move the leader of shard-2 to a node hosting no other leaders (e.g., node 10.20.87.178 running replica 2b), resolving the LeadersColocated alert and balancing leadership across nodes.
+Risk of acting: Brief election unavailability for shard-2 during leadership transfer.
+Risk of not acting: Single point of failure/load concentration remains on node 10.20.77.29 for multiple shard leaders.
+Evidence:
+  - get_alerts = LeadersColocated alert firing: 2 shard leader(s) share a node with another leader (at 2026-12-08T17:43:32.926171865Z)
+  - query_metric:leaders_per_node = Node 10.20.77.29 hosts 2 leaders (replicas 1a and 2a); nodes 10.20.87.178 and 10.20.102.46 host 0 leaders (at 2026-12-08T17:47:29Z)
+  - get_cluster = Shard-2 has live, caught-up followers on 10.20.87.178 (replica 2b) and 10.20.102.46 (replica 2c), which lead no shards (at 2026-12-08T17:47:29Z)
+To approve: make ops-approve ID=p-20261208-174727 (within 10m0s)
+17:47:50 make ops-approve ID=p-20261208-174727, answered "yes" (typed by Claude Code on
+the author's instruction). kvscale:
+{"time":"2026-12-08T18:48:00.594925+01:00","level":"INFO","msg":"proposal","app":"kvscale","id":"p-20261208-174727","kind":"transfer_leader","approver":"temp","outcome":"executed"}
+17:48:21 cluster: shard-1 leader 1a epoch 1; shard-2 leader 2b epoch 3
+17:48:29 LeadersColocated resolved; kv_node_leaders 10.20.77.29=1, 10.20.87.178=1, 10.20.102.46=0
+
+== Task 8.3: the agent's proposals reached Alertmanager (routed to its telegram receiver;
+   the Telegram messages themselves were not checked this session)
+Alertmanager (make alertmanager) at 17:48:
+  2026-12-08T17:46:18Z OpsAgentProposal kind=scale_up proposal=p-20261208-174606 (rejected at the gate)
+  2026-12-08T17:47:41Z OpsAgentProposal kind=transfer_leader proposal=p-20261208-174727 (approved, executed)
+Together with the local demo (docs/m5/ops-agent.md): one approved and executed in AWS
+(transfer_leader), one rejected by a person at the gate (scale_up), and locally one
+approved and executed (scale_up) and one refused by kvscale's guard (scale_down).
+
+== Tear-down
+kvscale, the Prometheus and Alertmanager forwards stopped. make down-app 17:48:50-17:50:25:
+velmakina-kv-app deleted; describe-instances in the stack: 0; velmakina Auto Scaling
+groups: 0.

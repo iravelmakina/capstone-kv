@@ -128,6 +128,12 @@ did not yet show `1c` down); kvscale's re-check, 4 s later, refused it:
 
 Nothing was removed; `docker compose start r1c` afterwards.
 
+### In AWS (lab session 5, tasks 8.1 and 8.3)
+
+`transfer_leader shard-2 -> 2b` for colocated leaders, approved and executed by kvscale;
+before it, a wrong `scale_up` rejected at the gate. Full log:
+`evidence/aws-session5.txt`.
+
 ### 3. The evaluation set
 
 6 of 6 on `gemini-3.5-flash-lite` (section above, `ops-eval-gemini.txt`).
