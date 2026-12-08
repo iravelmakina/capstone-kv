@@ -15,13 +15,13 @@
 
 ## 2. `internal/cache`
 
-- [ ] 2.1 `Cache`: LRU by accounted bytes, TTL, `Get`/`Seq`/`Fill`/`BeginWrite`/`EndWrite`/`Stats`, time passed in. Tests with a fake clock:
+- [x] 2.1 `Cache`: LRU by accounted bytes, TTL, `Get`/`Seq`/`Fill`/`BeginWrite`/`EndWrite`/`Stats`, time passed in. Tests with a fake clock:
   - hit, then miss after the TTL;
   - size bound with evictions;
   - in-flight markers never evicted;
   - too-large bodies refused (`too_large`);
   - bodies stored in exact-size slices.
-- [ ] 2.2 Fill guard and floor (ADR-0050, decision 2). Tests:
+- [x] 2.2 Fill guard and floor (ADR-0050, decision 2). Tests:
   - write in flight → skip;
   - write ended after `start` → skip;
   - write ended before `start` → fill;
@@ -30,35 +30,35 @@
   - a marker without a value never mismatches;
   - stamp check: an answer older than the last acknowledged write → skip (`older_than_write`); two reads filling in reverse order keep the newer value;
   - a positive `HEAD` answer is never filled (`head_positive`).
-- [ ] 2.3 Uncertain writes (`noFillUntil`) and the `(owner, epoch)` check. Tests:
+- [x] 2.3 Uncertain writes (`noFillUntil`) and the `(owner, epoch)` check. Tests:
   - bypass within the TTL, miss after it;
   - owner or epoch mismatch → miss counted as an `epoch` eviction.
-- [ ] 2.4 Overhead estimate checked: 100k entries of 1 KB, accounted bytes vs `runtime.MemStats` heap growth after `runtime.GC()` within ±25%. If outside, the constant is changed and the reason noted
+- [x] 2.4 Overhead estimate checked: 100k entries of 1 KB, accounted bytes vs `runtime.MemStats` heap growth after `runtime.GC()` within ±25%. If outside, the constant is changed and the reason noted (measured 1.17 with 96 bytes; set to 256, ratio 1.02)
 
 ## 3. Coordinator
 
-- [ ] 3.1 `Membership.ReadPlan(routingKey) (id, epoch, addrs)` under one read lock, with a test across a migration's cutover and a transfer
-- [ ] 3.1a Miss coalescing per key; `EndWrite` detaches the key's flight. Tests: concurrent misses make one replica read; a read that starts after a write's ack never gets the pre-write flight's answer
-- [ ] 3.2 `read`: lookup, hit answer (same headers and body as a replica answer), miss → ask → fill; `X-KV-Cache` on every item read; `cache=` in the log line; `Cache-Control: no-cache` → bypass. Handler tests for every scenario of "Reads served from the cache", "What the cache holds" (`HEAD` then `GET`) and "Client opt-out and access checks" (a hit without a key is 401)
-- [ ] 3.3 `write`: `BeginWrite` / deferred `EndWrite` with the outcome from the allow-list (certain: 200, 204, 400, 404, 412, 503 before sending; ADR-0051, decision 3) and the write's stamp. Tests:
+- [x] 3.1 `Membership.ReadPlan(routingKey) (id, epoch, addrs)` under one read lock, with a test across a migration's cutover and a transfer
+- [x] 3.1a Miss coalescing per key; `EndWrite` detaches the key's flight. Tests: concurrent misses make one replica read; a read that starts after a write's ack never gets the pre-write flight's answer
+- [x] 3.2 `read`: lookup, hit answer (same headers and body as a replica answer), miss → ask → fill; `X-KV-Cache` on every item read; `cache=` in the log line; `Cache-Control: no-cache` → bypass. Handler tests for every scenario of "Reads served from the cache", "What the cache holds" (`HEAD` then `GET`) and "Client opt-out and access checks" (a hit without a key is 401)
+- [x] 3.3 `write`: `BeginWrite` / deferred `EndWrite` with the outcome from the allow-list (certain: 200, 204, 400, 404, 412, 503 before sending; ADR-0051, decision 3) and the write's stamp. Tests:
   - read after write;
   - read after delete;
   - superseded retry;
   - 504 → bypass for the TTL;
   - 500 from the leader → bypass for the TTL.
-- [ ] 3.4 Race tests with the `afterAsk` hook (write during a read, write before the read, the review's interleaving I-1 step by step), and a randomized test under `-race`. After every acknowledged write, no later read returns an older value
-- [ ] 3.4a Replica premise test (ADR-0051): a write acknowledged, then a read from exactly the acknowledging follower and the lagging follower returns the new value
-- [ ] 3.5 Flags `-cache-mb`, `-cache-ttl`, `-cache-max-item` and their env variables in `cmd/kvnode`; invalid values stop the start. Tests: cache off gives `bypass` and the M5 path, and every existing test passes unchanged with the cache off and with it on (64 MB)
+- [x] 3.4 Race tests with the `afterAsk` hook (write during a read, write before the read, the review's interleaving I-1 step by step), and a randomized test under `-race`. After every acknowledged write, no later read returns an older value
+- [x] 3.4a Replica premise test (ADR-0051): a write acknowledged, then a read from exactly the acknowledging follower and the lagging follower returns the new value
+- [x] 3.5 Flags `-cache-mb`, `-cache-ttl`, `-cache-max-item` and their env variables in `cmd/kvnode`; invalid values stop the start. Tests: cache off gives `bypass` and the M5 path, and every existing test passes unchanged with the cache off and with it on (64 MB)
 
 ## 4. Observability
 
-- [ ] 4.1 Metrics `kv_cache_requests_total{result}`, `kv_cache_fills_skipped_total{reason}`, `kv_cache_evictions_total{reason}`, `kv_cache_bytes`, `kv_cache_entries`. Metrics test
+- [x] 4.1 Metrics `kv_cache_requests_total{result}`, `kv_cache_fills_skipped_total{reason}`, `kv_cache_evictions_total{reason}`, `kv_cache_bytes`, `kv_cache_entries`. Metrics test
 - [ ] 4.2 Grafana "Cache" row: hit ratio, bytes and entries, evictions by reason, skipped fills by reason; `make grafana-check` passes locally
-- [ ] 4.3 Runbook entry: what a falling hit ratio or rising skipped fills mean, and that hot keys can stay readable while their set has no quorum
+- [x] 4.3 Runbook entry: what a falling hit ratio or rising skipped fills mean, and that hot keys can stay readable while their set has no quorum
 
 ## 5. Contract
 
-- [ ] 5.1 `api/openapi.yaml`: `X-KV-Cache` as an optional response header on the item `GET` and `HEAD`. The contract test passes with the cache off and on
+- [x] 5.1 `api/openapi.yaml`: `X-KV-Cache` as an optional response header on the item `GET` and `HEAD`. The contract test passes with the cache off and on
 
 ## 6. Local measurement
 
