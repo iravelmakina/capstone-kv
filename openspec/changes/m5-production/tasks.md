@@ -67,6 +67,15 @@
 - [x] 10.6 `bench-profile` results: the header names the profile, not workloads and runs
 - [x] 10.7 After session 4: the spec's "Upper bound" scenario wasn't implemented (with 3 sets and `ScaleOutDue` firing, kvscale logged "latency not below the thresholds" and told nobody). `internal/scale`: a blocked decision "upper bound: 3 replica sets already", so it reaches the chat; `ScaleOutDue` shards sorted so it's told once; a decision-table case and an executor test; runbook entry
 
+## 11. Coordinator's internal API (ADR-0040; only once it is accepted)
+
+- [x] 11.1 Spec delta `internal-api` and ADR-0040 accepted, spec-only commit
+- [ ] 11.2 Coordinator: the internal routes on their own handler and listener (`-internal-listen`, `KV_INTERNAL_LISTEN`, default `:8090`), not on the public one; `DELETE /v1/admin/shards/{id}` (admin scope) replaces the internal `DELETE`; tests and both contract files
+- [ ] 11.3 Callers: replicas' coordinator URL on the internal port (`scripts/node-boot.sh`, `docker-compose.yml`); `kvscale` forgets through the admin API; `smoke.sh`, `smoke-replica.sh`, `failure-tests.sh`, `local-migrate.sh` use the internal port or the admin API
+- [ ] 11.4 `infra/app.yaml`: port 8090 from the replicas' security group only; `make lint`
+- [ ] 11.5 Local run: cluster up, smoke, a heartbeat to 8080 refused, failure tests; docs (README, runbook, contracts, W5 note in `docs/m4/ai-review.md`)
+- [ ] 11.6 Next lab session: a heartbeat from the monitor to 8080 and 8090 refused, smoke passes
+
 ## 9. Defense material
 
 - [x] 9.1 README: how to bring M5 up, how to verify it, what changed since M4, that only shard-3 can be removed

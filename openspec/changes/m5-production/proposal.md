@@ -77,6 +77,8 @@ sustained load.
 - `health-endpoints`: liveness, readiness and build version on every process.
 - `load-testing`: the final benchmark profiles, the comparison runs, what is recorded, and
   the monitor's capacity for them.
+- `internal-api` (added 2026-12-08, ADR-0040): the coordinator's internal API on a port
+  only the replicas reach; forgetting a set through the admin API.
 
 ### Modified Capabilities
 
