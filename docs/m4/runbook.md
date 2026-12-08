@@ -70,6 +70,10 @@ replicas slow down (ADR-0037); slow reads show as `CoordinatorBound`.
 **Check:** the executor's log (`make autoscale`): it either started a scale-out or names the
 guard that blocked it (a replica down, a migration or hold, the cooldown, the upper bound).
 **Do:** nothing while the executor runs. With it off, the ops agent proposes `scale_up`.
+If the executor reports "blocked: upper bound" (also in the chat), the store has its 3 sets
+and still can't keep up (lab session 4, 1,500 ops/s for 30 minutes): there's no fourth set
+(ADR-0035, the lab's 9-instance limit). Lower the load at its source, or accept the latency
+and watch the error budget; bigger instances need a redeploy with another type.
 
 ## CoordinatorBound (info, M5)
 

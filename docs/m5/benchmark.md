@@ -156,9 +156,12 @@ requests. Scale-in 13 minutes after the load stopped (leave 02:15:27, forget 02:
   helped shard-1 (from about 120 ms to 40–108 ms) and shard-2 (from about 350 ms to 97–272 ms), but no shard
   got back under 50 ms, and shard-3 was the slowest throughout. `ScaleOutDue` kept firing
   with kvscale at its maximum of 3 sets (ADR-0035). kvscale logged only "3 sets; latency
-  not below the thresholds", so nothing tells the operator that the autoscaler is capped
-  while the store is still over its target. That is a gap (an alert or a decision reason
-  for "scale-out due at the maximum"), for its own ADR, not changed here.
+  not below the thresholds", so nothing told the operator that the autoscaler was capped
+  while the store was still over its target. The spec already asked for that (autoscaling,
+  scenario "Upper bound": the executor reports that the upper bound was reached), so it was
+  a bug, not a new decision: fixed after the session (task 10.7), kvscale now answers
+  "scale-out due (…), blocked: upper bound: 3 replica sets already", which reaches the
+  chat once per episode.
 - **Fresh instances were slower everywhere.** Every node in this run was minutes old; in
   session 3 the base nodes had run for about 2.5 hours before the spike. At the same rate on
   2 sets, this session's write p99 was 118–128 / 343–358 ms against session 3's 71–94 /

@@ -65,6 +65,7 @@
 - [x] 10.4 `infra/app.yaml`: `NewInstancesProtectedFromScaleIn: false` on the three groups; `make lint`
 - [x] 10.5 Session 2: CPU profile of the coordinator under workload B (pprof on the metrics port) into `docs/m5/benchmark.md`; any change it suggests gets its own ADR
 - [x] 10.6 `bench-profile` results: the header names the profile, not workloads and runs
+- [x] 10.7 After session 4: the spec's "Upper bound" scenario wasn't implemented (with 3 sets and `ScaleOutDue` firing, kvscale logged "latency not below the thresholds" and told nobody). `internal/scale`: a blocked decision "upper bound: 3 replica sets already", so it reaches the chat; `ScaleOutDue` shards sorted so it's told once; a decision-table case and an executor test; runbook entry
 
 ## 9. Defense material
 
