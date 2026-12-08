@@ -3,8 +3,9 @@
 > **Drafted with Claude Code** as defense prep (task 9.2). The author answers these orally
 > at the defense; this file is notes, not the author's own text. Numbers marked _local_ come
 > from the Docker cluster on the laptop (`docs/m5/rebalancing.md`,
-> `docs/m5/autoscaling-local.md`); the AWS numbers come from lab sessions 1–3 (group 8,
-> `docs/m5/evidence/`, sessions 1–4); what still waits for the ops agent's run is marked _to be filled_.
+> `docs/m5/autoscaling-local.md`); the AWS numbers come from the lab sessions (group 8,
+> `docs/m5/evidence/`, sessions 1–5). The ops agent's numbers (Q7) come from the local demo
+> and session 5 (2026-12-08, on Gemini, ADR-0041).
 
 ## 1. What metrics are best for autoscaling stateful vs stateless services?
 
@@ -112,7 +113,14 @@
   can only read cluster state. Deterministic checks (`ops.Check`) reject a proposal outside
   its bounds; the person sees the full proposal and types `yes`; it expires after 10 min;
   kvscale checks its guards again before executing. The judgement is measured by the
-  evaluation set (`make ops-eval`): pass rate _to be filled_.
+  evaluation set (`make ops-eval`): **6 of 6** on `gemini-3.5-flash-lite` (Gemini's free
+  tier, ADR-0041), the injected instruction included (`docs/m5/ops-eval-gemini.txt`).
+- **What it did live:** locally, `scale_up` under load (approved, executed: shard-3 joined)
+  and `scale_down` with a replica down (approved, then refused by kvscale's re-check). In
+  AWS (session 5), `transfer_leader shard-2 -> 2b` for two leaders on one node (approved,
+  executed, the alert resolved). It was also wrong once: a `scale_up` with no load, after
+  reading a log that mixed old local decisions with AWS ones; the person said `no` at the
+  gate. That is the case for approval in one example.
 
 ## 8. Compare your final benchmark against the M2 baseline. Where did you win, and where did you lose?
 
