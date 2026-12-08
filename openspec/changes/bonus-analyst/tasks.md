@@ -20,9 +20,9 @@
 
 ## 3. kvmcp
 
-- [ ] 3.1 `list_items` tool (read-only hint, stored-data values, 16 KB truncation, cursor) — tests against an `httptest` store, like the existing ones
-- [ ] 3.2 `--read-only` / `KV_MCP_READ_ONLY=1` registers only the four read tools — test: tool list in read-only mode; default mode still has the M4 tools plus `list_items`
-- [ ] 3.3 `X-Request-ID` generated per store call and returned in every tool result — test: the fake store sees the header and the result carries it
+- [x] 3.1 `list_items` tool (read-only hint, stored-data values, 16 KB truncation, cursor) — tests against an `httptest` store, like the existing ones
+- [x] 3.2 `--read-only` / `KV_MCP_READ_ONLY=1` registers only the four read tools — test: tool list in read-only mode; default mode still has the M4 tools plus `list_items`
+- [x] 3.3 `X-Request-ID` generated per store call and returned in every tool result — test: the fake store sees the header and the result carries it
 - [ ] 3.4 `cmd/kvmcp/check` extended with `list_items`; run against the local cluster, request IDs found in the coordinator's log
 
 ## 4. The analyst (`cmd/kvanalyst`)

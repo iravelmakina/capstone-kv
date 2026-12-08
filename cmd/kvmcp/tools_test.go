@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +22,9 @@ type fakeStore struct {
 	items map[string]string // path -> JSON
 	stamp map[string]uint64
 	next  uint64
+	page  string     // the answer to a listing (GET /v1/tables/{t}/items)
+	query url.Values // the last listing's query
+	ids   []string   // X-Request-ID of every request, in order
 }
 
 var fakeKeys = map[string][]string{"rw": {"read", "write"}, "rwd": {"read", "write", "delete"}}
@@ -28,6 +32,7 @@ var fakeKeys = map[string][]string{"rw": {"read", "write"}, "rwd": {"read", "wri
 func (f *fakeStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.ids = append(f.ids, r.Header.Get("X-Request-ID"))
 	scopes, ok := fakeKeys[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
 	if !ok {
 		http.Error(w, `{"error":"a valid API key is required"}`, 401)
@@ -40,6 +45,11 @@ func (f *fakeStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == "/v1/tables" {
 		w.Write([]byte(`[{"name":"users","partitionKey":"userId"}]`))
+		return
+	}
+	if strings.HasSuffix(r.URL.Path, "/items") && r.Method == "GET" {
+		f.query = r.URL.Query()
+		w.Write([]byte(f.page))
 		return
 	}
 	p := r.URL.Path
@@ -93,10 +103,16 @@ func contains(s []string, v string) bool {
 // in-memory client to it.
 func session(t *testing.T, key string) (*mcp.ClientSession, *fakeStore) {
 	t.Helper()
+	return sessionMode(t, key, false)
+}
+
+// sessionMode is session with the server in read-only mode or not.
+func sessionMode(t *testing.T, key string, readOnly bool) (*mcp.ClientSession, *fakeStore) {
+	t.Helper()
 	f := &fakeStore{items: map[string]string{}, stamp: map[string]uint64{}}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
-	server := newServer(&storeClient{base: srv.URL, key: key, http: srv.Client()})
+	server := newServer(&storeClient{base: srv.URL, key: key, http: srv.Client()}, readOnly)
 	st, ct := mcp.NewInMemoryTransports()
 	ctx := context.Background()
 	if _, err := server.Connect(ctx, st, nil); err != nil {
@@ -136,9 +152,9 @@ func with(m map[string]any, k string, v any) map[string]any {
 	return out
 }
 
-// The tool list: exactly the six tools, with the hints ADR-0027 names.
-func TestToolsAndHints(t *testing.T) {
-	cs, _ := session(t, "rw")
+// tools lists the server's tools with their hints.
+func tools(t *testing.T, cs *mcp.ClientSession) map[string]*mcp.ToolAnnotations {
+	t.Helper()
 	got := map[string]*mcp.ToolAnnotations{}
 	for tool, err := range cs.Tools(context.Background(), nil) {
 		if err != nil {
@@ -146,7 +162,14 @@ func TestToolsAndHints(t *testing.T) {
 		}
 		got[tool.Name] = tool.Annotations
 	}
-	want := []string{"list_tables", "read_item", "item_exists", "create_item", "update_item", "delete_item"}
+	return got
+}
+
+// The tool list: the six M4 tools and list_items (ADR-0042), with the hints ADR-0027 names.
+func TestToolsAndHints(t *testing.T) {
+	cs, _ := session(t, "rw")
+	got := tools(t, cs)
+	want := []string{"list_tables", "read_item", "item_exists", "list_items", "create_item", "update_item", "delete_item"}
 	if len(got) != len(want) {
 		t.Fatalf("tools %v, want exactly %v", got, want)
 	}
@@ -155,7 +178,7 @@ func TestToolsAndHints(t *testing.T) {
 			t.Fatalf("missing tool %s", name)
 		}
 	}
-	if !got["read_item"].ReadOnlyHint || !got["item_exists"].ReadOnlyHint || !got["list_tables"].ReadOnlyHint {
+	if !got["read_item"].ReadOnlyHint || !got["item_exists"].ReadOnlyHint || !got["list_tables"].ReadOnlyHint || !got["list_items"].ReadOnlyHint {
 		t.Error("read tools must be read-only")
 	}
 	if d := got["delete_item"].DestructiveHint; d == nil || !*d {
@@ -270,5 +293,97 @@ func TestOutcomeNames(t *testing.T) {
 	}
 	if got := outcome(200, superseded); got != "superseded" {
 		t.Errorf("superseded write = %s", got)
+	}
+}
+
+// Spec mcp-server "Write tools absent": read-only mode offers exactly the four read tools.
+func TestReadOnlyMode(t *testing.T) {
+	cs, _ := sessionMode(t, "rwd", true)
+	got := tools(t, cs)
+	want := []string{"list_tables", "read_item", "item_exists", "list_items"}
+	if len(got) != len(want) {
+		t.Fatalf("read-only tools %v, want exactly %v", got, want)
+	}
+	for _, name := range want {
+		if got[name] == nil || !got[name].ReadOnlyHint {
+			t.Errorf("%s missing or without the read-only hint", name)
+		}
+	}
+}
+
+// Spec mcp-server "List a partition through MCP": the page's items with versions, values
+// as stored data, the cursor; arguments passed as the query; a long value truncated.
+func TestListItems(t *testing.T) {
+	cs, f := session(t, "rw")
+	long := strings.Repeat("y", 20<<10)
+	f.page = `{"items":[{"partitionKey":"c-02","sortKey":"o-1","version":"7","value":{"amount":310}},` +
+		`{"partitionKey":"c-02","sortKey":"o-2","version":"8","valueText":"` + long + `","truncated":true}],"next":"abc"}`
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "list_items",
+		Arguments: map[string]any{"table": "orders", "partitionKey": "c-02", "after": "xyz", "limit": 2}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(res.StructuredContent)
+	var lr ListResult
+	json.Unmarshal(raw, &lr)
+	if lr.Outcome != "found" || !lr.StoredData || lr.Next != "abc" || len(lr.Items) != 2 {
+		t.Fatalf("list_items = %s", raw)
+	}
+	if it := lr.Items[0]; it.SortKey != "o-1" || it.Version != "7" || it.Value != `{"amount":310}` || it.Truncated {
+		t.Errorf("first item %+v", it)
+	}
+	if it := lr.Items[1]; !it.Truncated || len(it.Value) != maxValue {
+		t.Errorf("second item truncated=%v len=%d, want true and %d", it.Truncated, len(it.Value), maxValue)
+	}
+	if q := f.query; q.Get("partitionKey") != "c-02" || q.Get("after") != "xyz" || q.Get("limit") != "2" {
+		t.Errorf("query sent %v", q)
+	}
+	f.page = `{"items":[]}`
+	if r, _ := callList(t, cs, map[string]any{"table": "orders"}); r.Outcome != "found" || len(r.Items) != 0 || r.StoredData || r.Next != "" {
+		t.Errorf("empty listing = %+v, want found with no items and no cursor", r)
+	}
+	if _, ok := f.query["partitionKey"]; ok {
+		t.Errorf("a scan sent partitionKey: %v", f.query)
+	}
+}
+
+func callList(t *testing.T, cs *mcp.ClientSession, args map[string]any) (ListResult, bool) {
+	t.Helper()
+	res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: "list_items", Arguments: args})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(res.StructuredContent)
+	var lr ListResult
+	json.Unmarshal(raw, &lr)
+	return lr, res.IsError
+}
+
+// Spec mcp-server "Trace a read": every store request carries a fresh X-Request-ID, and
+// the tool's result names it.
+func TestRequestIDs(t *testing.T) {
+	cs, f := session(t, "rw")
+	callTool(t, cs, "create_item", with(key("u1"), "value", map[string]any{"a": 1}))
+	r, _ := callTool(t, cs, "read_item", key("u1"))
+	f.page = `{"items":[]}`
+	l, _ := callList(t, cs, map[string]any{"table": "users"})
+	if len(f.ids) != 3 || len(r.RequestIDs) != 1 || r.RequestIDs[0] != f.ids[1] || len(l.RequestIDs) != 1 || l.RequestIDs[0] != f.ids[2] {
+		t.Fatalf("store saw %v; read_item said %v, list_items %v", f.ids, r.RequestIDs, l.RequestIDs)
+	}
+	if f.ids[0] == f.ids[1] || !strings.HasPrefix(f.ids[1], "kvmcp-") {
+		t.Fatalf("request IDs %v: want fresh kvmcp-... IDs", f.ids)
+	}
+}
+
+// A store that refuses the key, or doesn't list: named outcomes, as for the other tools.
+func TestListItemsOutcomes(t *testing.T) {
+	cs, _ := session(t, "nope")
+	if r, isErr := callList(t, cs, map[string]any{"table": "users"}); r.Outcome != "not_permitted" || !isErr {
+		t.Fatalf("unknown key: %+v", r)
+	}
+	cs, f := session(t, "rw")
+	f.page = `not json`
+	if r, isErr := callList(t, cs, map[string]any{"table": "users"}); r.Outcome != "error" || !isErr {
+		t.Fatalf("bad page: %+v", r)
 	}
 }
