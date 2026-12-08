@@ -67,6 +67,7 @@
 - [x] 10.6 `bench-profile` results: the header names the profile, not workloads and runs
 - [x] 10.7 After session 4: the spec's "Upper bound" scenario wasn't implemented (with 3 sets and `ScaleOutDue` firing, kvscale logged "latency not below the thresholds" and told nobody). `internal/scale`: a blocked decision "upper bound: 3 replica sets already", so it reaches the chat; `ScaleOutDue` shards sorted so it's told once; a decision-table case and an executor test; runbook entry
 - [x] 10.8 Found by the local failure tests (M3-L8) while checking ADR-0040: a restarted coordinator promoted a follower when both followers heartbeated before the leader (spec "Coordinator restart keeps the leader"). A leader not heard from since the start is silent only after a whole timeout; `TestCoordinatorRestartWaitsForTheLeader`
+- [x] 10.9 Found by the M5 defense notes: ADR-0036's "one hold at a time" was enforced only in the ops agent's `Check`; the admin route allowed a leader transfer during a migration, and a migration could start during a transfer. `Membership.Transfer` and `StartMigration` refuse each other with 409; `TestOneHoldAtATime`
 
 ## 11. Coordinator's internal API (ADR-0040; only once it is accepted)
 
