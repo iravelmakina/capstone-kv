@@ -4,7 +4,8 @@
 > CloudFormation and Cost Explorer (read-only calls). Cost Explorer reaches part of
 > 2026-12-05 at this point: session 1 is billed in it, sessions 2–4 are not yet, so their
 > figures are estimates from hours and session 1's measured rates, marked as such. Prices as
-> in the M1 budget and `docs/m4/cost.md`.
+> in the M1 budget and `docs/m4/cost.md`. Updated on 2026-12-08 with the lab page's
+> budget figure, read by the author (see "Against the budget").
 
 ## What ran (from CloudTrail and the session evidence)
 
@@ -56,16 +57,24 @@ Data transfer and instance time are still most of it.
 | The lab's NAT Gateway, addresses and our secrets for the rest of 12-05 and 12-06 (estimate) | ≈ $1.0 |
 | **Used by the end of 12-06 (estimate)** | **≈ $45.5** |
 | **Left (estimate)** | **≈ $14.5** |
+| **Lab page, read by the author on 2026-12-08** | **Used $46.6 of $60** |
+| **Left (lab page)** | **$13.4** |
 
+- **The lab page agrees with the estimate.** The estimate was ≈ $45.5 by the end of 12-06;
+  with one more day of the lab's NAT and our secrets (≈ $1.25) it is ≈ $46.75 by the end of
+  12-07, against the page's $46.6. The page doesn't say which hour its figure is from, so
+  this checks the total, not the split between sessions: sessions 2–4 stay estimates above.
 - **December's usage shows as credited** in Cost Explorer (record type `Credit`, −$6.68,
-  against `Usage`, $6.68), so the account's net cost for December reads $0. Whether the lab
-  page's budget counts usage or net cost wasn't checked: the lab page's own figure (read by
-  the author) is the authority. The table counts usage, the cautious reading.
+  against `Usage`, $6.68), so the account's net cost for December reads $0. The lab page
+  counts usage, not net cost: counting net cost, it would show about $35 (November only).
 - **The lab's NAT Gateway still dominates:** $1.08 a day plus $0.12 for its address, about
   $5 of December's $6.68.
 - **Secrets Manager** keeps counting between sessions: four `velmakina-kv/*` secrets
   (api-keys, ops-key, probe-key, monitoring), ≈ $0.05 a day.
-- **Runway:** ≈ $14.5 at ≈ $1.25 a day (lab NAT and our secrets) lasts until about
-  2026-12-17. M5 needs no more lab sessions; the defense may need one short one.
-- **To fill in later:** Cost Explorer's figures for sessions 2–4 once billed, and the lab
-  page's figure.
+- **Runway:** $13.4 at ≈ $1.25 a day (lab NAT and our secrets) lasts about 10 days from
+  the reading, to about 2026-12-17 or 12-18. Still to come: one short lab session for task
+  8.1 (a leader transfer through an approved agent proposal, ≈ $0.5–1 by session 4's
+  rates), and perhaps one for the defense. Both fit, if done before about 12-15.
+- **Not filled in:** Cost Explorer's per-session figures for sessions 2–4. Reading them
+  needs lab credentials; the author chose the lab page's total instead, which is enough
+  for the budget.
