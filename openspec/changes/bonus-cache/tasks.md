@@ -62,7 +62,7 @@
 
 ## 6. Local measurement
 
-- [ ] 6.1 Before any run, write the prediction into `docs/bonus3/benchmark.md` (design, "Measurement method"), dated
+- [x] 6.1 Before any run, write the prediction into `docs/bonus3/benchmark.md` (design, "Measurement method"), dated
 - [ ] 6.2 `scripts/cache-bench.sh` and a Compose override that limits the coordinator to 1 CPU:
   - workloads C and D (new `bench/workloads/workloadc`, `workloadd`), B, A, uniform B, and B with 64 KiB values;
   - primary metric: coordinator CPU-seconds per 1,000 reads; hit and miss latency apart;
