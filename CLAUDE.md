@@ -4,9 +4,9 @@ KSE Cloud Architectures 2026/27 capstone: a small DynamoDB-like key-value store,
 over five milestones in the **AWS Academy sandbox**.
 The full course brief (all milestones) is `docs/course/capstone-brief.md`. **The brief
 wins** over anything here. The current milestone is M5, OpenSpec change `m5-production` on branch
-`m5-production` (cut from `m4-monitoring`); M4 (`m4-monitoring`) waits for its defense. M1 is
-archived; M2, M3 and `ci-docs-check` are archived in `main` (PR #5), merged into
-`m4-monitoring`, not yet into `m5-production`.
+`m5-production` (cut from `m4-monitoring`, with `main` merged in on 2026-12-08). M4 is in
+`main` (PR #6) and gets archived after its defense; M1, M2, M3 and `ci-docs-check` are
+archived.
 
 ## Integrity rules (breaking them counts as plagiarism)
 

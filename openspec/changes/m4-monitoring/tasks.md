@@ -70,4 +70,4 @@
 - [x] 9.3 README: monitoring, keys, MCP; what changed since M3
 - [x] 9.4 `docs/m4/cost.md`
 - [x] 9.5 `AGENT_WORKLOG.md` has a row for every agent-made file
-- [ ] 9.6 After M2 and M3 are archived: MODIFIED deltas for `kv-api` and `replication`, so the archived specs don't contradict M4
+- [x] 9.6 After M2 and M3 are archived: MODIFIED deltas for `kv-api` and `replication`, so the archived specs don't contradict M4 — *2026-12-07: `specs/kv-api/spec.md` (table registration, item operations: an API key with the scope) and `specs/replication/spec.md` (log records: the stamp is a key's version; write commit: a superseded write isn't appended, the 504 carries the stamp)*
