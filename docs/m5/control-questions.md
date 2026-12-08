@@ -4,7 +4,7 @@
 > at the defense; this file is notes, not the author's own text. Numbers marked _local_ come
 > from the Docker cluster on the laptop (`docs/m5/rebalancing.md`,
 > `docs/m5/autoscaling-local.md`); the AWS numbers come from lab sessions 1–3 (group 8,
-> `docs/m5/evidence/`); what still waits for session 4 or a billed run is marked _to be filled_.
+> `docs/m5/evidence/`, sessions 1–4); what still waits for the ops agent's run is marked _to be filled_.
 
 ## 1. What metrics are best for autoscaling stateful vs stateless services?
 
@@ -133,4 +133,6 @@
   join), during which a spike is served by two sets; the migration's brief spike on a source
   (shard-2 at 227–235 ms for a minute). **Sustained** (session 4, 1,500 ops/s for 30 min):
   0 failed requests, but 3 sets (the maximum) didn't bring any shard back under 50 ms on a
-  fresh deploy (40–383 ms write p99), and kvscale doesn't report that it is capped.
+  fresh deploy (40–383 ms write p99), and kvscale didn't report that it was capped. Fixed
+  after the session (task 10.7): it now sends "blocked: upper bound: 3 replica sets already"
+  to the chat, once per episode (not run in AWS yet).
