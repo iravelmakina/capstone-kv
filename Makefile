@@ -23,7 +23,7 @@ APP_STACK       := velmakina-kv-app
 VERSION  ?= $(shell git rev-parse --short=12 HEAD)
 CFNLINT  := $(if $(wildcard .venv/bin/cfn-lint),.venv/bin/cfn-lint,cfn-lint)
 
-.PHONY: help whoami lint diff up down drift verify rebuild test keys local-up local-down local-seed local-join local-leave autoscale autoscale-local alertmanager ops-key ops-image ops-agent ops-approve ops-eval bench-profile rebuild-replica smoke \
+.PHONY: help whoami lint diff up down drift verify rebuild test keys local-up local-down local-seed local-join local-leave autoscale autoscale-local alertmanager ops-key ops-image ops-agent ops-approve ops-eval analyst-key analyst-image ask _ask bench-profile rebuild-replica smoke \
         up-artifacts release up-app down-app app-url smoke-aws smoke-replica bench-aws secrets rotate-keys monitoring-images monitoring-check grafana prometheus
 
 help:            ## list targets
@@ -402,6 +402,34 @@ ops-models: ops-image ## M5: the Gemini models the key can use (ADR-0041; lists,
 
 _ops-models:
 	@$(OPS_MODEL_KEY); docker run --rm -e GEMINI_API_KEY kvops:local models
+
+# The data analyst (Bonus 2, ADRs 0042-0044, 0048). analyst-key adds a key with only the read
+# scope; ask runs one question in the analyst's container, which gets the Gemini key (as for
+# the ops agent: GEMINI_API_KEY, else secrets/gemini.key) and the analyst key, both passed by
+# environment, and analyst/runs for its run records. Only tables holding the _synthetic
+# marker are served (make analyst-seed writes it with the demo data, task 5). COORD as above.
+analyst-key:     ## Bonus 2: add the analyst's read-only key to secrets/ (if missing)
+	@test -s secrets/analyst.key && echo "secrets/analyst.key exists" || { \
+	  umask 077; v=$$(openssl rand -hex 32); printf '%s' "$$v" > secrets/analyst.key; \
+	  h=$$(printf '%s' "$$v" | openssl dgst -sha256 -r | cut -d' ' -f1); \
+	  jq --arg h "$$h" '. + [{"name":"analyst","sha256":$$h,"scopes":["read"]}]' secrets/api-keys.json > secrets/api-keys.json.new; \
+	  mv secrets/api-keys.json.new secrets/api-keys.json; chmod 644 secrets/api-keys.json; \
+	  echo "added key analyst (read scope); the local coordinator reloads it within 5 s"; }
+
+analyst-image:
+	docker build -f cmd/kvanalyst/Dockerfile -t kvanalyst:local .
+
+ask: analyst-image ## Bonus 2: ask the data analyst one question (Q="..." [MODEL=...] [JSON=1])
+	@test -n "$(Q)" || { echo 'Q="your question"'; exit 1; }
+	@mkdir -p analyst/runs
+	@$(MAKE) -s _ask PROVIDER=gemini
+
+_ask:
+	@$(OPS_MODEL_KEY); export KV_ANALYST_KEY="$$(cat secrets/analyst.key)"; \
+	  docker run --rm --add-host=host.docker.internal:host-gateway -e GEMINI_API_KEY -e KV_ANALYST_KEY \
+	  -v "$(CURDIR)/analyst/runs:/work/analyst/runs" \
+	  kvanalyst:local ask --store $(subst localhost,host.docker.internal,$(COORD)) \
+	  $(if $(MODEL),--model $(MODEL),) $(if $(JSON),--json,) "$(Q)"
 
 # grafana-check: Grafana's data sources, each checked the way its plugin supports (the
 # Alertmanager one has no server-side health check), and the dashboard's panels. Locally
