@@ -4,6 +4,7 @@
   drafted"). Drafted with Claude Code for the course's Bonus 3 (caching layer). Accepted
   before the AI design review (task 1.4); what that review changes goes in new ADRs.
 - Date: 2026-12-08
+- Superseded in part by ADR-0051 (after the AI design review, 2026-12-08).
 - Related: ADR-0049 (the cache), ADR-0021, ADR-0028, ADR-0033, ADR-0036.
 
 ## Context

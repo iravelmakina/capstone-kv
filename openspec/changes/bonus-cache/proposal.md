@@ -16,6 +16,14 @@ replica calls (R = 2).
 The brief's Bonus 3 asks for "poor man's DAX": a cache with invalidation, a TTL, a measured
 gain, and an honest answer about when the cache hurts.
 
+> **Later (2026-12-08, after the AI design review, ADR-0051):** "99% CPU" is the
+> coordinator **instance** (M5 session 1). In the profiled run the process used 52% of its 2
+> CPUs, and the instance was at 92%: the log pipeline takes much of the rest. So the gain
+> from a cache is bounded at about +31% for the process and +13–15% for the AWS instance
+> (ADR-0051, decision 5). Also changed by the review: `HEAD` fills only not-found entries,
+> `Cache-Control: no-cache` opts out, uncertain is everything not known to be certain, misses
+> are coalesced, and the measurement grows (`design.md`).
+
 ## What Changes
 
 - **A read cache in the coordinator.**

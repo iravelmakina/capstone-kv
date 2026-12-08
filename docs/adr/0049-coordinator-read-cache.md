@@ -4,6 +4,7 @@
   drafted"). Drafted with Claude Code for the course's Bonus 3 (caching layer). Accepted
   before the AI design review (task 1.4); what that review changes goes in new ADRs.
 - Date: 2026-12-08
+- Superseded in part by ADR-0051 (after the AI design review, 2026-12-08).
 - Related: ADR-0050 (keeping the cache correct), ADR-0021 (W = 2, R = 2), ADR-0028 (stamps
   and ETags), ADR-0033 (migrations), ADR-0036 (leader transfers), ADR-0037 (the read
   trigger dropped because the coordinator is the read bottleneck).

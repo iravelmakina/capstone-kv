@@ -40,8 +40,15 @@ and then offer the answer to the cache. Every item read SHALL carry `X-KV-Cache`
 - **AND** the replicas received R reads for the item, not 2R
 
 ### Requirement: What the cache holds
-Found answers and not-found answers SHALL be cached. 503 and 504 answers SHALL NOT be
-cached. A body larger than `KV_CACHE_MAX_ITEM` SHALL NOT be cached.
+A `GET` SHALL fill found and not-found answers; a `HEAD` SHALL fill only not-found answers
+(ADR-0051). 503 and 504 answers SHALL NOT be cached. A body larger than
+`KV_CACHE_MAX_ITEM` SHALL NOT be cached; such a read is a `miss` with the fill skipped as
+`too_large`.
+
+#### Scenario: HEAD then GET
+- **WHEN** the cache is on and a client sends `HEAD` and then `GET` for an existing item
+- **THEN** the `HEAD` answers 200 with `X-KV-Cache: miss`, and the `GET` answers 200 with the item's full body and `X-KV-Cache: miss`
+- **AND** a second `GET` carries `X-KV-Cache: hit` with the same body
 
 #### Scenario: Unavailable answer not cached
 - **WHEN** a read is answered 503 because fewer than R replicas answered, and the replicas come back
@@ -53,7 +60,20 @@ cached. A body larger than `KV_CACHE_MAX_ITEM` SHALL NOT be cached.
 
 #### Scenario: Large item not cached
 - **WHEN** an item's body is larger than `KV_CACHE_MAX_ITEM` and a client reads it twice
-- **THEN** both answers carry `X-KV-Cache: bypass`
+- **THEN** both answers carry `X-KV-Cache: miss` and `kv_cache_fills_skipped_total{reason="too_large"}` rose by 2
+
+### Requirement: Client opt-out and access checks
+A read with the request header `Cache-Control: no-cache` SHALL be neither served from nor
+filled into the cache and SHALL carry `X-KV-Cache: bypass`. The cache SHALL be consulted
+only after the request's authentication and scope checks.
+
+#### Scenario: No-cache read
+- **WHEN** an item is cached and a client reads it with `Cache-Control: no-cache`
+- **THEN** the read asks R replicas and carries `X-KV-Cache: bypass`
+
+#### Scenario: Hit still needs a key
+- **WHEN** keys are required, an item is cached, and a client reads it without a key
+- **THEN** the answer is 401 and no cached body is sent
 
 ### Requirement: Writes invalidate
 Every `PUT` and `DELETE` of an item that reaches the write path SHALL remove the key's
@@ -79,21 +99,38 @@ A read's answer SHALL be kept in the cache only if no write to the same key was 
 when the answer arrived, and none ended after the read started. A skipped fill SHALL be
 counted with its reason.
 
-The record of past writes SHALL stay bounded. When it is evicted, the cache SHALL skip
-fills it can no longer prove safe, and SHALL never keep one it can't.
+The record of past writes SHALL stay bounded. Whenever it is removed, the cache SHALL
+skip fills it can no longer prove safe, and SHALL never keep one it can't.
 
 #### Scenario: Write during a read
 - **WHEN** a read has received the old value from the replicas, a write of the same key completes before the read fills the cache, and then the key is read again
 - **THEN** the first read's answer is not cached and the second read returns the new value
 
+#### Scenario: Marker cleared by an epoch change during a slow read
+- **WHEN** a read misses after an epoch change and receives the old value, a write of the key is acknowledged, another read of the key runs, and only then the first read fills
+- **THEN** the first read's answer is not cached and every later read returns the acknowledged value
+
 #### Scenario: Write finished before the read started
 - **WHEN** a write of a key completes and only afterwards a read of that key starts and gets the new value
 - **THEN** the read's answer is cached
 
+### Requirement: Fills never go back in time
+A fill SHALL be skipped when its answer's stamp is older than the stamp of the key's last
+acknowledged write, and SHALL NOT replace a cached value whose stamp is newer than its own.
+
+#### Scenario: Two reads fill in reverse order
+- **WHEN** read A gets the old value, a write is acknowledged, read B starts and gets the new value and fills, and then read A tries to fill
+- **THEN** the cache keeps the new value and the skipped fill is counted
+
 ### Requirement: Uncertain writes keep the key out of the cache
-A write whose outcome the coordinator doesn't know SHALL make the key's reads bypass the
-cache for one TTL after the write ends, neither served nor filled. That is: sent, but no
-answer from the leader, a 504, or a 503 after sending.
+A write SHALL count as certain only when answered 200, 204, 400, 404 or 412, or refused
+with 503 before it was sent; any other outcome is uncertain (ADR-0051). An uncertain write
+SHALL make the key's reads bypass the cache for one TTL after the write ends, neither
+served nor filled.
+
+#### Scenario: Unexpected status
+- **WHEN** a write of a cached key is answered 500 by the leader and the key is read within the TTL
+- **THEN** the read asks the replicas and carries `X-KV-Cache: bypass`
 
 #### Scenario: 504 write
 - **WHEN** a write of a cached key is answered 504 and the key is read twice within the TTL
