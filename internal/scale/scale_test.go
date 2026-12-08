@@ -76,6 +76,7 @@ func TestDecide(t *testing.T) {
 		{"pending and serving: join", Inputs{Cluster: pendingServing, Instances: 3, Rate: 850}, StartJoin, ""},
 		{"stale pending", Inputs{Cluster: pending}, ForgetSet, ""},
 		{"3 sets, latency still high", Inputs{Cluster: threeSets(), Rate: 100}, None, ""},
+		{"upper bound", Inputs{Cluster: threeSets(), ScaleOutDue: []string{"shard-1/write"}, Rate: 1500}, None, "upper bound"},
 		{"scale-in", Inputs{Cluster: threeSets(), ScaleInOK: true, Rate: 400}, StartLeave, ""},
 		{"load still high", Inputs{Cluster: threeSets(), ScaleInOK: true, Rate: 600}, None, "load still 600"},
 		{"damaged extra set can leave", Inputs{Cluster: threeSets("3b"), ScaleInOK: true, Rate: 100}, StartLeave, ""},
@@ -210,6 +211,30 @@ func TestExecutorCycle(t *testing.T) {
 	}
 	if len(w.notified) < 5 {
 		t.Fatalf("notified only %v", w.notified)
+	}
+}
+
+// Spec "Upper bound": with 3 sets and the condition still firing, nothing is added and the
+// chat is told once, even when Prometheus lists the shards in another order (lab session 4:
+// all three shards over the edge for 23 minutes, and nothing in the chat).
+func TestUpperBoundToldOnce(t *testing.T) {
+	w := &world{cluster: threeSets(), rate: 1500}
+	e := &Executor{Metrics: w, Cluster: w, Capacity: w, Notifier: w, Now: func() time.Time { return t0 }}
+	due := func(shards ...string) {
+		w.alerts = nil
+		for _, s := range shards {
+			w.alerts = append(w.alerts, Alert{Name: "ScaleOutDue", Labels: map[string]string{"shard": s, "trigger": "write"}})
+		}
+	}
+	for _, order := range [][]string{{"shard-1", "shard-2"}, {"shard-2", "shard-1"}, {"shard-1", "shard-2"}} {
+		due(order...)
+		d, err := e.Step(context.Background())
+		if err != nil || d.Action != None || !strings.Contains(d.Blocked, "upper bound") {
+			t.Fatalf("%v: %+v %v, want none, blocked by the upper bound", order, d, err)
+		}
+	}
+	if len(w.actions) != 0 || len(w.notified) != 1 {
+		t.Fatalf("actions %v, notified %v: want none and one message", w.actions, w.notified)
 	}
 }
 

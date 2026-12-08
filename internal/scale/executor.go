@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sort"
 	"time"
 
 	"github.com/iravelmakina/capstone-kv/internal/coordinator"
@@ -190,6 +191,9 @@ func (e *Executor) gather(ctx context.Context) (Inputs, error) {
 			in.CoordinatorBound = append(in.CoordinatorBound, what)
 		}
 	}
+	// Prometheus doesn't promise an order: sorted, so a blocked decision naming these is the
+	// same from tick to tick and is told once (record), not on every reordering.
+	sort.Strings(in.ScaleOutDue)
 	if in.Rate, err = e.Metrics.Scalar(ctx, rateQuery); err != nil {
 		return in, fmt.Errorf("request rate: %w", err)
 	}

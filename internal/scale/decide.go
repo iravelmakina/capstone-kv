@@ -112,6 +112,13 @@ func Decide(now time.Time, in Inputs, cfg Config) Decision {
 
 	scaledOut := extra != nil && extra.State == coordinator.StateActive
 	if scaledOut {
+		// Spec "Upper bound": the condition fires with 3 sets, the most ADR-0035 allows.
+		// Blocked, so it reaches the chat: until lab session 4 this fell through to the
+		// line below, was logged only, and nobody was told capacity had run out.
+		if len(in.ScaleOutDue) > 0 {
+			return Decision{Action: None, Reason: fmt.Sprintf("scale-out due (%v)", in.ScaleOutDue),
+				Blocked: "upper bound: 3 replica sets already (ADR-0035)"}
+		}
 		if !in.ScaleInOK {
 			return Decision{Action: None, Reason: "3 sets; latency not below the thresholds for 10 minutes yet"}
 		}
