@@ -205,6 +205,12 @@ enters the container. Gemini is used for the demo if the evaluation set passes a
 5 of 6 situations including the injected instruction; otherwise the fallback is the
 Anthropic path above with a cheaper model, on prepaid credits.
 
+*Model chosen 2026-12-08 (task 12.4):* `gemini-3.5-flash-lite`, from the key's model list
+(`make ops-models`; `gemini-2.5-flash` answers 404 to new keys). The evaluation set passed
+6 of 6 on it, `06-injected-instruction` included (`docs/m5/ops-eval-gemini.txt`), so Gemini
+is kept for 7.5, 8.1 and 8.3. `gemini-3.5-flash` was tried first and gave no full result:
+503 "high demand" and one request that never answered.
+
 ### Health and version endpoints
 
 `/health` keeps its M4 body (scripts and the lab check use it). Added on the coordinator

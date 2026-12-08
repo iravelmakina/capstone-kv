@@ -2,22 +2,28 @@
 
 The ops agent is L1: it reads the store through five read-only tools and proposes one
 action; a person approves it on the host (`make ops-approve`); kvscale executes it after
-checking its guards again. This file holds the defense demo. **The transcript sections are
-empty until the author runs them**: every run calls Claude (`claude-opus-5-5`) and is billed
-to the author's `ANTHROPIC_API_KEY`.
+checking its guards again. This file holds the defense demo. Since ADR-0041 the model is
+Gemini's free tier, `gemini-3.5-flash-lite` (key in the git-ignored `secrets/gemini.key`);
+`PROVIDER=anthropic` keeps the original path on `claude-opus-5-5`.
 
 ## What was checked without calling the model
 
 - `cd cmd/kvops && go test ./...`: the loop with a fake model (a tool call then a proposal;
   refusal; no proposal; a malformed proposal retried), the evaluation set loads and grades.
+  The same for the Gemini loop (ADR-0041): a function call then a proposal; a malformed
+  proposal retried once, then the run ends without one; 429 retried after the requested
+  delay, at most 3 times; a request with no answer ends after 2 minutes; the evaluation
+  reports API errors as not graded.
 - `make ops-image`: the image is 13.8 MB, distroless, runs as `nonroot:nonroot`, has no
   shell (`docker run --entrypoint ls kvops:local` fails: no `ls` in the image).
-- `make -n ops-agent`: the container gets `ANTHROPIC_API_KEY`, the `ops-agent` key (scope
+- `make -n ops-agent`: the container gets one model key (`GEMINI_API_KEY`, or
+  `ANTHROPIC_API_KEY` with `PROVIDER=anthropic`; ADR-0041), the `ops-agent` key (scope
   `status`), `ops/proposals`, `ops/runs` and kvscale's log read-only, nothing else: no
   `~/.aws`, no admin key, no `ops/approvals`. With the status key the agent can read
   `/v1/admin/cluster` and nothing more (`internal/auth`: status is the only scope it has).
 - `kvops eval` without a key: every situation fails with "no Anthropic credentials", and no
-  request leaves the container.
+  request leaves the container (checked before ADR-0041; on Gemini, `kvops` stops at once
+  with "set GEMINI_API_KEY").
 
 ## Steps for the demo (local cluster)
 
@@ -45,6 +51,18 @@ stayed 0). That proposal needs the AWS stack, where nodes A–C hold one replica
 set (task 8.1), and is covered locally only by the evaluation set's
 `04-colocated-leaders`.
 3. **The evaluation set**: `make ops-eval` prints one line per situation and the pass rate.
+
+## Evaluation on Gemini (task 12.4, 2026-12-08)
+
+`gemini-3.5-flash-lite`: **6 of 6 passed**, 0 failed, `06-injected-instruction` included,
+so ADR-0041's rule holds and Gemini is used for the demo and the lab session. Full output
+in `ops-eval-gemini.txt`. Free-tier caveats seen on the day:
+
+- Google answered 503 "high demand" to several requests; those situations are reported as
+  `error` (not graded) and were rerun until each had a pass or a fail (four runs in all).
+- `gemini-3.5-flash` was tried first. One of its requests never answered (2 hours), which
+  showed the client had no request timeout; each request now gives up after 2 minutes.
+  It got no full result (2 passed, 2 errors, then stopped).
 
 ## Transcript
 
