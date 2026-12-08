@@ -28,6 +28,7 @@ const (
 	defaultGeminiModel = "gemini-3.5-flash-lite" // free tier, evaluated 6/6 (ADR-0041); 2.5 is closed to new keys
 	maxRateRetries     = 3                       // 429s per request before giving up (ADR-0041)
 	defaultRateDelay   = 20 * time.Second        // when the API doesn't say how long to wait
+	maxRateDelay       = 2 * time.Minute         // longer means a daily quota: give up now
 )
 
 var errRateLimited = errors.New("rate limited")
@@ -146,7 +147,13 @@ func generate(ctx context.Context, m GeminiModel, model string, contents []*gena
 		if attempt == maxRateRetries {
 			return nil, fmt.Errorf("%w after %d retries: %s", errRateLimited, maxRateRetries, apiErr.Message)
 		}
-		sleep(retryDelay(apiErr))
+		// A free-tier daily quota answers 429 with a wait of hours (17 h was seen): don't sleep
+		// through it, end the run.
+		d := retryDelay(apiErr)
+		if d > maxRateDelay {
+			return nil, fmt.Errorf("%w: the API asks to wait %s (a daily quota?): %s", errRateLimited, d.Round(time.Minute), apiErr.Message)
+		}
+		sleep(d)
 	}
 }
 

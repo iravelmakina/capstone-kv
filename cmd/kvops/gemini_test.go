@@ -152,6 +152,14 @@ func TestRunGeminiRateLimit(t *testing.T) {
 	if _, err := runGemini(context.Background(), m, &fakeTools{}, "g", "p", fixed, noSleep(&slept)); !errors.Is(err, errRateLimited) || len(slept) != 3 {
 		t.Fatalf("four 429s: %v, slept %v", err, slept)
 	}
+	// A daily quota: the API asks for hours; the run ends at once instead of sleeping.
+	slept = nil
+	daily := genai.APIError{Code: 429, Message: "quota", Details: []map[string]any{
+		{"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "63400s"}}}
+	m = &fakeGemini{replies: []geminiReply{{err: daily}, reply(fcall("propose", proposeJSON))}}
+	if _, err := runGemini(context.Background(), m, &fakeTools{}, "g", "p", fixed, noSleep(&slept)); !errors.Is(err, errRateLimited) || len(slept) != 0 {
+		t.Fatalf("daily quota: %v, slept %v", err, slept)
+	}
 	other := genai.APIError{Code: 400, Message: "bad"}
 	if _, err := runGemini(context.Background(), &fakeGemini{replies: []geminiReply{{err: other}}}, &fakeTools{}, "g", "p", fixed, nil); err == nil || errors.Is(err, errRateLimited) {
 		t.Fatalf("a 400 is not retried: %v", err)
