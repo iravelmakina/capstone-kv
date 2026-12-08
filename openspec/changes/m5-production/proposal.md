@@ -72,7 +72,8 @@ sustained load.
 - `shard-rebalancing`: pending shards, ring changes, key migration, fenced cutover, purge,
   removal, progress and evidence.
 - `ops-agent`: the agent's inputs, its proposals, the action set, the approval gate, its
-  limits and its evaluation.
+  limits and its evaluation; the model provider chosen per run
+  (added 2026-12-08, ADR-0041: Gemini's free tier, the Anthropic API kept).
 - `leader-placement`: one leader per node where possible, fenced planned transfer.
 - `health-endpoints`: liveness, readiness and build version on every process.
 - `load-testing`: the final benchmark profiles, the comparison runs, what is recorded, and

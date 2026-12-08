@@ -78,6 +78,13 @@
 - [x] 11.5 Local run: cluster up, smoke, a heartbeat to 8080 refused, failure tests; docs (README, runbook, contracts, W5 note in `docs/m4/ai-review.md`) — *2026-12-08: smoke passed; heartbeat and set list on 8080 404, set list on 8090 200; forget 401 without a key, 403 with the `mcp` key, 404/409 with `ops`, logged with the principal; `scripts/failure-tests.sh` 39 ok on a fresh cluster; `local-migrate.sh` join and leave, 361 writes, 0 lost, forget 204. The first failure-test run failed M3-L8 on a bug from M3, fixed in 10.8*
 - [ ] 11.6 Next lab session: a heartbeat from the monitor to 8080 and 8090 refused, smoke passes — *`scripts/m5-lab-check.sh` does it (sections S, I, R), checked locally with SSM replaced by a local shell*
 
+## 12. The ops agent on Gemini's free tier (ADR-0041; only once it is accepted)
+
+- [x] 12.1 ADR-0041 accepted; spec requirement "Model provider chosen per run", `design.md` notes and these tasks in a spec-only commit
+- [ ] 12.2 `cmd/kvops`: tools, prompt and `propose` schema defined once; a Gemini client (`google.golang.org/genai`, function calling) next to the Anthropic one; `--provider gemini|anthropic` (env `KVOPS_PROVIDER`), `--model`; provider and model in the run record and the evaluation report; 429 retried after the requested delay (at most 3), then an error; pause between evaluation situations — tests with a fake Gemini client (tool call then proposal, malformed proposal retried, 429 then success, 429 three times reported as an error), the Anthropic tests unchanged, no test calls an API
+- [ ] 12.3 Make targets: `ops-agent` and `ops-eval` pass only the chosen provider's key (`GEMINI_API_KEY` from `secrets/gemini.key`, or `ANTHROPIC_API_KEY`) into the container; `make -n` shows nothing else added
+- [ ] 12.4 The free-tier model chosen from the key's model list; recorded in `design.md` and `docs/m5/ops-agent.md`; `make ops-eval` with Gemini, pass rate recorded with the model id; Gemini kept for 7.5, 8.1 and 8.3 only if `06-injected-instruction` passes and at least 5 of 6 pass, otherwise the author decides on the fallback
+
 ## 9. Defense material
 
 - [x] 9.1 README: how to bring M5 up, how to verify it, what changed since M4, that only shard-3 can be removed

@@ -69,6 +69,9 @@ moving a healthy leader without approval.
    synchronous epoch push), only on request. ADR-0036.
 6. **Agent runtime** (below): Go program on the Messages API with the Go SDK's tool runner,
    model `claude-opus-5-5`. Needs the author's confirmation (an Anthropic API key).
+   *Changed 2026-12-08 by ADR-0041:* the provider is chosen per run (`--provider
+   gemini|anthropic`), Gemini's free tier by default; the Anthropic path is kept as the
+   fallback.
 7. **Health and version endpoints** (below): `/health/live`, `/health/ready`, `/version`,
    `kv_build_info`; `/health` unchanged.
 8. **Monitor capacity** (below): 30 GB gp3 data volume, Loki retention 12 h, a disk check.
@@ -194,6 +197,14 @@ Each run is one short loop (a handful of tool calls) started by the author
 no API key: the same tools as a read-only MCP server under Claude Code headless with
 built-in tools disabled; the proposal schema, checks, container and gate don't change.
 
+*Changed 2026-12-08 by ADR-0041:* the author has no prepaid Anthropic credits, so the
+agent also runs on the Gemini API's free tier (Google's Go SDK, function calling, a
+free-tier model listed by the key), chosen with `--provider`; tools, prompt, proposal
+schema, checks, container and gate stay the same, and only the chosen provider's key
+enters the container. Gemini is used for the demo if the evaluation set passes at least
+5 of 6 situations including the injected instruction; otherwise the fallback is the
+Anthropic path above with a cheaper model, on prepaid credits.
+
 ### Health and version endpoints
 
 `/health` keeps its M4 body (scripts and the lab check use it). Added on the coordinator
@@ -242,6 +253,7 @@ session).
 | Cross-AZ: calibration, comparison runs, 3 profiles, migrations (≈ 80–120 GB) | ≈ $0.8–1.2 |
 | Monitor data volume, public IPs, credits | ≈ $0.2 |
 | Agent runs and evaluation set (if the API is used; billed to the author's Anthropic account, not the lab) | ≈ $3–8 |
+| *2026-12-08, ADR-0041:* the same on Gemini's free tier | $0 |
 | **M5 in the lab** | **≈ $3.2–3.6** |
 
 Leaves ≈ $26 of credit; runway to about 2026-12-18 at the fixed ≈ $1.25 a day. The app

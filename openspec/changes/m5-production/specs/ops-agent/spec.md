@@ -107,6 +107,24 @@ model.
 - **WHEN** the evaluation set is run
 - **THEN** a report lists each situation, the expected and the proposed kind, and the pass rate
 
+### Requirement: Model provider chosen per run
+The agent SHALL run on either the Gemini API or the Anthropic API, chosen per run, with the
+same read-only tools, prompt, proposal schema, checks, gate and container limits; the
+container SHALL receive only the chosen provider's key besides the `status` key. Each run
+record and each evaluation report SHALL name the provider and the model (ADR-0041).
+
+#### Scenario: Gemini run
+- **WHEN** the agent runs with the Gemini provider
+- **THEN** it calls only the same read-only tools, its proposal passes through the same checks and gate, and the run record names `gemini` and the model id
+
+#### Scenario: Malformed proposal from a model without strict schemas
+- **WHEN** the model's `propose` call is missing a field or names a kind outside the list
+- **THEN** the run asks once more, and if the proposal is still malformed it ends without a proposal; nothing can be approved
+
+#### Scenario: Free-tier rate limit
+- **WHEN** the provider answers 429 during an evaluation
+- **THEN** the situation is retried after the delay the provider asks for, at most three times, and otherwise reported as an error, not as a wrong proposal
+
 ### Requirement: Every run recorded
 Each run SHALL be recorded with its time, inputs (tool calls and their results), the
 proposal, the check result and, if approved, the execution outcome; the proposal SHALL also
