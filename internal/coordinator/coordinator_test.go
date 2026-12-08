@@ -458,6 +458,28 @@ func TestCoordinatorRestartKeepsLeader(t *testing.T) {
 	}
 }
 
+// The same spec, when the leader is alive: after a restart both followers report before the
+// leader (lab-like order: heartbeats every 5 s, in no particular order). Until a whole
+// timeout has passed without the leader, nothing is promoted; after it, the usual promotion.
+// Local failure test M3-L8 found it: shard-2 went from 2a/2 to 2b/3 across a restart.
+func TestCoordinatorRestartWaitsForTheLeader(t *testing.T) {
+	c := newCluster(t, 1, true)
+	before := c.members.Status()[0]
+	c.startCoordinator(t) // restart over the same leader store
+	c.beat(t, c.others(before.Leader)...)
+	c.members.CheckLeaders(context.Background())
+	if s := c.members.Status()[0]; s.Leader != before.Leader || s.Epoch != before.Epoch {
+		t.Fatalf("followers reported first after a restart: %s/%d, want %s/%d", s.Leader, s.Epoch, before.Leader, before.Epoch)
+	}
+	c.nodes[before.Leader].stop() // and now it really is gone
+	c.later(20 * time.Second)
+	c.beat(t, c.others(before.Leader)...)
+	c.members.CheckLeaders(context.Background())
+	if s := c.members.Status()[0]; s.Leader == before.Leader || s.Epoch != before.Epoch+1 {
+		t.Fatalf("leader silent for a whole timeout after the restart: %s/%d, want a promotion", s.Leader, s.Epoch)
+	}
+}
+
 // Spec shard-rebalancing "Base set can't leave": forgetting a set (the admin route since
 // ADR-0040) refuses a base set or any set on the ring (before M5 it dropped them without
 // moving their keys), and forgets a pending set.

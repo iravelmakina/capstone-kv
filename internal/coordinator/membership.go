@@ -39,6 +39,7 @@ type Membership struct {
 	shards       map[string]*replicaSet
 	ring         *ring.Ring
 	now          func() time.Time
+	started      time.Time                // when this coordinator started: replicas not heard from yet aren't silent
 	mig          *Migration               // the running migration, or the last one (ADR-0033); guarded by mu
 	after        *ring.Ring               // a running migration's ring after the change; nil otherwise
 	cutoverHolds map[string]chan struct{} // source -> hold on its moving keys' writes (runner.go)
@@ -101,7 +102,7 @@ func NewMembership(r *ring.Ring, cfg MembershipConfig) (*Membership, error) {
 	if cfg.FirstLeaderWait == 0 {
 		cfg.FirstLeaderWait = 3 * time.Minute
 	}
-	m := &Membership{cfg: cfg, shards: map[string]*replicaSet{}, ring: r, now: time.Now,
+	m := &Membership{cfg: cfg, shards: map[string]*replicaSet{}, ring: r, now: time.Now, started: time.Now(),
 		client: &http.Client{Timeout: cfg.AskTimeout}, ctl: &http.Client{}}
 	for _, id := range cfg.Leaders.Keys() {
 		if strings.HasPrefix(id, "~") {
@@ -313,6 +314,13 @@ func (m *Membership) CheckLeaders(ctx context.Context) {
 	for id, set := range m.shards {
 		if set.leader == "" || set.transferring || m.liveLocked(set.replicas[set.leader]) {
 			continue // a set in a planned transfer is the transfer's to settle
+		}
+		// Spec "Coordinator restart keeps the leader": after a restart the leader may simply
+		// not have reported yet (heartbeats every 5 s, in no particular order). It is silent
+		// only once a whole timeout has passed since this coordinator started; until then,
+		// followers reporting first must not promote one of them.
+		if set.replicas[set.leader] == nil && m.now().Sub(m.started) <= m.cfg.Timeout {
+			continue
 		}
 		j := job{id: id, epoch: set.epoch, followers: map[string]string{}, busy: m.leaderNodesLocked(id)}
 		for rid, info := range set.replicas {
