@@ -119,6 +119,6 @@ echo "verifier: $total writes during the migration, $acked acknowledged, $fivexx
 
 if [ "$ACTION" = leave ]; then
   docker compose --profile shard3 stop r3a r3b r3c
-  echo "forget the retired shard-3: $(curl -s -o /dev/null -w '%{http_code}' -X DELETE "$BASE/internal/v1/shards/shard-3")"
+  echo "forget the retired shard-3: $(curl -s -o /dev/null -w '%{http_code}' -X DELETE "$BASE/v1/admin/shards/shard-3")"
 fi
 [ "$bad" -eq 0 ] && [ "$fivexx" -eq 0 ]

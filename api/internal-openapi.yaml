@@ -6,9 +6,10 @@ info:
     Endpoints between the coordinator and the shards (ADR-0010, ADR-0013). Not part of the
     public contract (api/openapi.yaml): clients never call them, they can change with any
     release, and the shards' security group lets only the coordinator reach a shard
-    (ADR-0014). Shard registration has no authentication in M2: the coordinator's port is
-    reachable only from inside the VPC and the allowed client range. A separate admin port
-    and a persisted ring are M5's design (AI review §1.1).
+    (ADR-0014). The coordinator serves its two routes here (heartbeats, the set list) on a
+    port of their own, 8090, which only the replicas' security group reaches, apart from the
+    public API on 8080 (ADR-0040). Forgetting a set is the admin route
+    DELETE /v1/admin/shards/{id} in api/openapi.yaml.
 
     Replicas also serve GET /health, /health/live, /health/ready and /version, with the
     bodies documented in api/openapi.yaml (M5, spec health-endpoints).
@@ -32,8 +33,10 @@ info:
     doesn't move to this set).
 
 servers:
+  - url: http://localhost:8090
+    description: coordinator, internal port (membership endpoints, ADR-0040)
   - url: http://localhost:8080
-    description: coordinator (membership endpoints) or a shard replica (key-value and log endpoints)
+    description: a shard replica (key-value and log endpoints)
 
 paths:
   # --- On the coordinator: replica sets ------------------------------------------------
@@ -81,29 +84,6 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/ShardStatus" }
-
-  /internal/v1/shards/{id}:
-    delete:
-      summary: Forget a pending or retired replica set
-      description: >-
-        M5 (ADR-0033): only a set that holds no keys anyone reads can be forgotten: a
-        pending one (registered, never on the ring) or a retired one (its keys moved away by
-        a removal migration). A set on the ring answers 409: it leaves through a migration,
-        which moves its keys first; a base set never leaves. Not permanent: if its replicas
-        are still running, their next heartbeat registers it again as pending, so stop them
-        first. (Before M5 this dropped any set from the ring without moving its data.)
-      operationId: removeShard
-      tags: [coordinator]
-      parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-      responses:
-        "204": { description: Forgotten }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409":
-          description: The set is on the ring or is a base set
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Error" }
 
   # --- On a shard: key-value storage ----------------------------------------------------
   /internal/v1/kv/{key}:

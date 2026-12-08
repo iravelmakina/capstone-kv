@@ -3,7 +3,7 @@
 // environment variable, so the same image runs everywhere and only its configuration differs.
 //
 //	kvnode --role=coordinator --expected-shards=2 --leaders=shard-1=1a,shard-2=2b
-//	kvnode --role=shard --shard=shard-1 --replica=1a --coordinator=http://10.20.0.10:8080 --advertise=http://10.20.64.11:8081
+//	kvnode --role=shard --shard=shard-1 --replica=1a --coordinator=http://10.20.0.10:8090 --advertise=http://10.20.64.11:8081
 //
 // Every flag can also be set as KV_<NAME> (e.g. KV_ROLE, KV_SHARD, KV_REPLICA), which is
 // how the container gets its settings.
@@ -69,6 +69,7 @@ func main() {
 	leaders := flag.String("leaders", env("KV_LEADERS", ""), "first leader per shard, e.g. shard-1=1a,shard-2=2b")
 	vnodes := flag.Int("vnodes", envInt("KV_VNODES", ring.DefaultVirtualNodes), "virtual nodes per shard (ADR-0011)")
 	apiKeys := flag.String("api-keys-file", env("KV_API_KEYS_FILE", ""), "API key hashes and scopes (ADR-0027); empty = no keys required")
+	internalListen := flag.String("internal-listen", env("KV_INTERNAL_LISTEN", ":8090"), "address of the internal API (replica heartbeats, set list), apart from the public API (ADR-0040)")
 	timeout := flag.Duration("heartbeat-timeout", envDuration("KV_HEARTBEAT_TIMEOUT", 15*time.Second), "silence after which a replica is unavailable")
 	migRate := flag.Int("migration-rate", envInt("KV_MIGRATION_RATE", 2000), "records a migration copies per second, at most (ADR-0033)")
 	firstWait := flag.Duration("first-leader-wait", envDuration("KV_FIRST_LEADER_WAIT", 3*time.Minute), "how long a new set waits for all its replicas before choosing its first leader from a majority (ADR-0036)")
@@ -105,7 +106,7 @@ func main() {
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.ListenAndServe() }()
 
-	var handler, metricsHandler, sdHandler http.Handler
+	var handler, metricsHandler, sdHandler, internalHandler http.Handler
 	var closeStore func() error
 	switch *role {
 	case "coordinator":
@@ -141,6 +142,7 @@ func main() {
 			log.Print("no API keys file: the public API is open (local use only)")
 		}
 		handler, metricsHandler, sdHandler = coord.Handler(), coord.MetricsHandler(), coord.SDHandler()
+		internalHandler = coord.InternalHandler()
 		log.Printf("coordinator: %d shards × %d replicas, W=%d R=%d, %d virtual nodes", *expected, *replicas, *w, r, *vnodes)
 
 	case "shard":
@@ -171,11 +173,26 @@ func main() {
 			log.Fatalf("metrics listener: %v", err)
 		}
 	}()
+	// The coordinator's internal API on a port of its own, which only the replicas reach
+	// (ADR-0040); a replica has no such listener.
+	var internalSrv *http.Server
+	if internalHandler != nil {
+		internalSrv = &http.Server{Addr: *internalListen, Handler: internalHandler, ReadHeaderTimeout: 5 * time.Second}
+		go func() {
+			if err := internalSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Fatalf("internal listener: %v", err)
+			}
+		}()
+		log.Printf("internal API on %s", *internalListen)
+	}
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		metricsSrv.Shutdown(shutdown)
+		if internalSrv != nil {
+			internalSrv.Shutdown(shutdown)
+		}
 		srv.Shutdown(shutdown)
 	}()
 	log.Printf("listening on %s, metrics on %s", *listen, *metricsListen)

@@ -67,7 +67,7 @@ case "$ROLE" in
       --output text --region "$REGION" > "$KEYS/api-keys.json.new"
     mv "$KEYS/api-keys.json.new" "$KEYS/api-keys.json"
     chown -R 65532:65532 "$KEYS"
-    docker run -d --name kv-coordinator --restart always -p 8080:8080 -p 9180:9180 -v "$(datadir coordinator)":/data \
+    docker run -d --name kv-coordinator --restart always -p 8080:8080 -p 8090:8090 -p 9180:9180 -v "$(datadir coordinator)":/data \
       -e KV_ROLE=coordinator -e KV_EXPECTED_SHARDS="$EXPECTED" -e KV_REPLICAS=3 -e KV_W="$W" \
       -e KV_LEADERS=shard-1=1a,shard-2=2b -e KV_API_KEYS_FILE=/data/keys/api-keys.json "$IMAGE"
     ;;
@@ -79,7 +79,7 @@ case "$ROLE" in
       REPLICA=${rest%%:*} PORT=${rest#*:}
       docker run -d --name "kv-$REPLICA" --restart always -p "$PORT:8080" -p "$((PORT + 1100)):9180" -v "$(datadir "$REPLICA")":/data \
         -e KV_ROLE=shard -e KV_SHARD="$SHARD" -e KV_REPLICA="$REPLICA" -e KV_W="$W" \
-        -e KV_COORDINATOR_URL="http://$COORDINATOR_IP:8080" \
+        -e KV_COORDINATOR_URL="http://$COORDINATOR_IP:8090" \
         -e KV_ADVERTISE_URL="http://$MY_IP:$PORT" "$IMAGE"
     done
     ;;

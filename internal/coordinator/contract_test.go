@@ -55,6 +55,8 @@ func TestContract(t *testing.T) {
 		{"startMigration", "POST", r + "/v1/admin/migrations", `{"add":"shard-3"}`}, // 201 (shard-3 pending)
 		{"currentMigration", "GET", r + "/v1/admin/migrations/current", ""},         // 200
 		{"abortMigration", "DELETE", r + "/v1/admin/migrations/current", ""},        // 200
+		{"forgetShard", "DELETE", r + "/v1/admin/shards/shard-9", ""},               // 404
+		{"forgetShard", "DELETE", r + "/v1/admin/shards/shard-2", ""},               // 409: a base set
 		{"createTable", "POST", r + "/v1/tables", `{"name":"logs","partitionKey":"day"}`},
 		{"createTable", "POST", r + "/v1/tables", `{"name":"logs","partitionKey":"day"}`}, // 409
 		{"createTable", "POST", r + "/v1/tables", `{"name":""}`},                          // 400
@@ -146,6 +148,8 @@ func TestContract(t *testing.T) {
 		{"currentMigration", "GET", k + "/v1/admin/migrations/current", "", "mcp-key"},              // 403
 		{"abortMigration", "DELETE", k + "/v1/admin/migrations/current", "", ""},                    // 401
 		{"abortMigration", "DELETE", k + "/v1/admin/migrations/current", "", "status-key"},          // 403
+		{"forgetShard", "DELETE", k + "/v1/admin/shards/shard-3", "", ""},                           // 401
+		{"forgetShard", "DELETE", k + "/v1/admin/shards/shard-3", "", "status-key"},                 // 403
 	} {
 		code, _ := send(s.method, s.url, s.body, s.key)
 		if !documented[s.op][code] {
@@ -230,7 +234,7 @@ func TestInternalContract(t *testing.T) {
 	documented := loadOperations(t, "../../api/internal-openapi.yaml")
 	c := newCluster(t, 2, true)
 	leader := c.leaderOf(t, "shard-1")
-	co, sh := c.coord.URL, leader.srv.URL
+	co, sh := c.inner.URL, leader.srv.URL // the coordinator's internal port (ADR-0040)
 	// A follower of the same shard: others() lists every replica of the cluster in map
 	// order, so its first entry was sometimes shard-2's leader, which answered 200.
 	var follower string
@@ -270,9 +274,6 @@ func TestInternalContract(t *testing.T) {
 		{"shardLog", "GET", sh + "/internal/v1/log?replica=x&lsn=nope", "", true},                           // 400
 		{"shardLog", "GET", follower + "/internal/v1/log?replica=x&epoch=0&lsn=0&hash=0&max=10", "", true},  // 409
 		{"shardPut", "PUT", follower + shard.KeyPath(shard.StorageKey("users", "u2", "")), `{"a":1}`, true}, // 409
-
-		{"removeShard", "DELETE", co + "/internal/v1/shards/shard-2", "", true}, // 409: a base set
-		{"removeShard", "DELETE", co + "/internal/v1/shards/shard-9", "", true}, // 404
 	}
 
 	exercised := map[string]bool{}

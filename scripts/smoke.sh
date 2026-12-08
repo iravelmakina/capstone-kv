@@ -16,6 +16,9 @@ if [ -n "${KV_API_KEY:-}" ]; then
   printf 'header = "Authorization: Bearer %s"\n' "$KV_API_KEY" > "$CURL_HOME/.curlrc"
 fi
 BASE=${1:-http://localhost:8080}
+# The coordinator's internal port, for the list of replica sets (ADR-0040): the same host,
+# port 8090. Reached from the coordinator's own host or locally, never from outside.
+INTERNAL=${KV_INTERNAL_URL:-${BASE%:*}:8090}
 EXPECT_VERSION=${2:-}
 TABLE=smoke
 KEY="item-$(date +%s)-$RANDOM"   # a fresh key each run, so runs don't affect each other
@@ -49,7 +52,7 @@ version_of() { curl -s "$1/version" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p';
 if [ -n "$EXPECT_VERSION" ]; then
   check "coordinator version" "$EXPECT_VERSION" "$(version_of "$BASE")"
   # Every shard the coordinator knows, by the base URL it registered with.
-  shards=$(curl -s "$BASE/internal/v1/shards" | grep -o '"address":"[^"]*"' | cut -d'"' -f4)
+  shards=$(curl -s "$INTERNAL/internal/v1/shards" | grep -o '"address":"[^"]*"' | cut -d'"' -f4)
   [ -n "$shards" ] || { echo "FAIL no shards registered"; exit 1; }
   for addr in $shards; do
     check "shard $addr version" "$EXPECT_VERSION" "$(version_of "$addr")"

@@ -90,12 +90,13 @@ Resources:
       Tags:
         - { Key: Name, Value: velmakina-kv-coordinator-sg }
 
-  # Replica heartbeats, the benchmark client and the smoke test (SSM, on the coordinator).
+  # The public API: the benchmark client, the probe on the monitor, and the smoke test
+  # (SSM, on the coordinator). Replica heartbeats go to the internal port below (ADR-0040).
   CoordinatorFromVpc:
     Type: AWS::EC2::SecurityGroupIngress
     Properties:
       GroupId: !Ref CoordinatorSecurityGroup
-      Description: API from inside the VPC (replicas, benchmark client)
+      Description: public API from inside the VPC (benchmark client, probe)
       IpProtocol: tcp
       FromPort: 8080
       ToPort: 8080
@@ -112,6 +113,18 @@ Resources:
       FromPort: 8080
       ToPort: 8080
       CidrIp: !Ref AllowedClientCidr
+
+  # The coordinator's internal API (heartbeats, the set list) on a port of its own: from the
+  # replicas' group only, as the replicas' own API is from the coordinator's (ADR-0040).
+  CoordinatorInternalFromShards:
+    Type: AWS::EC2::SecurityGroupIngress
+    Properties:
+      GroupId: !Ref CoordinatorSecurityGroup
+      Description: internal API (heartbeats) from the replicas only
+      IpProtocol: tcp
+      FromPort: 8090
+      ToPort: 8090
+      SourceSecurityGroupId: !Ref ShardSecurityGroup
 
   # Replicas accept traffic only from the coordinator's group (reads, writes, promotion
   # checks) and from each other (followers pull the leader's log): no address ranges, so

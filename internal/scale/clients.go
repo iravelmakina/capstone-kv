@@ -137,9 +137,10 @@ func (c Coordinator) StartMigration(ctx context.Context, req coordinator.Migrati
 	return nil
 }
 
-// Forget is DELETE /internal/v1/shards/{id} (a retired or stale pending set).
+// Forget is DELETE /v1/admin/shards/{id} (a retired or stale pending set), with the
+// executor's admin key (ADR-0040; it was an internal route without a key).
 func (c Coordinator) Forget(ctx context.Context, shard string) error {
-	resp, err := c.do(ctx, http.MethodDelete, "/internal/v1/shards/"+url.PathEscape(shard), nil)
+	resp, err := c.do(ctx, http.MethodDelete, "/v1/admin/shards/"+url.PathEscape(shard), nil)
 	if err != nil {
 		return err
 	}

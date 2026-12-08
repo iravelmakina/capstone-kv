@@ -300,6 +300,34 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
 
+  /v1/admin/shards/{id}:
+    delete:
+      summary: Forget a pending or retired replica set
+      description: >-
+        ADR-0040 (was DELETE /internal/v1/shards/{id}, without a key). Only a set that holds
+        no keys anyone reads can be forgotten: a pending one (registered, never on the ring)
+        or a retired one (its keys moved away by a removal migration). A set on the ring
+        answers 409: it leaves through a migration, which moves its keys first; a base set
+        never leaves. Not permanent: if its replicas are still running, their next heartbeat
+        registers it again as pending, so stop them first. Needs the admin scope.
+      operationId: forgetShard
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, example: shard-3 }
+      responses:
+        "204": { description: Forgotten }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: No such set
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: The set is on the ring or is a base set
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
 components:
   parameters:
     Table:

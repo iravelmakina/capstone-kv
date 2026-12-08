@@ -14,6 +14,7 @@ if [ -n "${KV_API_KEY:-}" ]; then
   printf 'header = "Authorization: Bearer %s"\n' "$KV_API_KEY" > "$CURL_HOME/.curlrc"
 fi
 BASE=http://localhost:8080
+INTERNAL=http://localhost:8090   # the coordinator's internal port (ADR-0040)
 TABLE=ft
 
 port() { # replica ID -> its port on 127.0.0.1 (docker-compose.yml)
@@ -22,7 +23,7 @@ port() { # replica ID -> its port on 127.0.0.1 (docker-compose.yml)
 health() { curl -s --max-time 2 "http://127.0.0.1:$(port "$1")/health"; }
 last()   { health "$1" | jq -r '.last.lsn'; }
 reads()  { health "$1" | jq -r '.reads'; }
-shards() { curl -s "$BASE/internal/v1/shards"; }
+shards() { curl -s "$INTERNAL/internal/v1/shards"; }
 leader() { shards | jq -r --arg s "$1" '.[] | select(.id==$s) | .leader'; }
 epoch()  { shards | jq -r --arg s "$1" '.[] | select(.id==$s) | .epoch'; }
 status() { # METHOD PATH [BODY] -> HTTP status
@@ -103,7 +104,7 @@ section M3-L6 "leader replaced; the former leader drops its uncommitted write (s
 dc stop r1a
 dc start r1b r1c
 echo "waiting for 1a to be detected as dead (15 s) and a follower promoted..."
-wait_for "shard-1 promoted to epoch 2" 40 sh -c "[ \$(curl -s $BASE/internal/v1/shards | jq '.[] | select(.id==\"shard-1\") | .epoch') = 2 ]"
+wait_for "shard-1 promoted to epoch 2" 40 sh -c "[ \$(curl -s $INTERNAL/internal/v1/shards | jq '.[] | select(.id==\"shard-1\") | .epoch') = 2 ]"
 new=$(leader shard-1)
 echo "new leader of shard-1: $new"
 wait_for "put on the new leader" 15 sh -c "[ \$(curl -s -o /dev/null -w '%{http_code}' -X PUT -H 'Content-Type: application/json' --data '{\"v\":2}' $BASE$(item l6-new)) = 200 ]"

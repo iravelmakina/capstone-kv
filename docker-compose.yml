@@ -13,7 +13,7 @@ x-replica: &replica
 x-replica-env: &replica-env
   KV_ROLE: shard
   KV_W: "2"
-  KV_COORDINATOR_URL: http://coordinator:8080
+  KV_COORDINATOR_URL: http://coordinator:8090   # the internal port (ADR-0040)
 
 services:
   coordinator:
@@ -28,6 +28,7 @@ services:
       KV_API_KEYS_FILE: /keys/api-keys.json
     ports:
       - "8080:8080"
+      - "127.0.0.1:8090:8090"   # internal API: for the scripts on this machine only (ADR-0040)
     volumes:
       - coordinator-data:/data
       - ./secrets/api-keys.json:/keys/api-keys.json:ro

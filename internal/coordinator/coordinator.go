@@ -72,8 +72,8 @@ func New(tables *store.Store, members *Membership, r int) *Coordinator {
 	}
 }
 
-// Handler returns the coordinator's routes: the public API plus the internal membership
-// endpoints.
+// Handler returns the coordinator's public routes. The internal membership routes are on
+// InternalHandler, served on a port only the replicas reach (ADR-0040).
 func (c *Coordinator) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", c.health)
@@ -101,10 +101,19 @@ func (c *Coordinator) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/admin/migrations", c.observe(admin, c.startMigration))
 	mux.HandleFunc("GET /v1/admin/migrations/current", c.observe(status, c.currentMigration))
 	mux.HandleFunc("DELETE /v1/admin/migrations/current", c.observe(admin, c.abortMigration))
+	// Forgetting a retired or pending set: was DELETE /internal/v1/shards/{id}, without a
+	// key, on this port (ADR-0040).
+	mux.HandleFunc("DELETE /v1/admin/shards/{id}", c.observe(admin, c.removeShard))
+	return mux
+}
 
+// InternalHandler returns the routes only the replicas need: heartbeats, and the list of
+// sets for scripts on the coordinator's own host. No key: the port's security group admits
+// the replicas only (ADR-0040), as port 8081 does for the replicas' internal API.
+func (c *Coordinator) InternalHandler() http.Handler {
+	mux := http.NewServeMux()
 	mux.HandleFunc("POST /internal/v1/replicas", c.heartbeat)
 	mux.HandleFunc("GET /internal/v1/shards", c.listShards)
-	mux.HandleFunc("DELETE /internal/v1/shards/{id}", c.removeShard)
 	return mux
 }
 
@@ -511,9 +520,13 @@ func (c *Coordinator) listShards(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, c.members.Status())
 }
 
+// removeShard is DELETE /v1/admin/shards/{id}: the coordinator forgets a retired or
+// pending set (204); 404 for an unknown one, 409 for a base set or one on the ring.
 func (c *Coordinator) removeShard(w http.ResponseWriter, r *http.Request) {
 	var se *StatusError
-	switch err := c.members.Remove(r.PathValue("id")); {
+	id := r.PathValue("id")
+	info(r).shard = id
+	switch err := c.members.Remove(id); {
 	case errors.As(err, &se):
 		httpx.WriteError(w, se.Status, se.Msg)
 	case err != nil:

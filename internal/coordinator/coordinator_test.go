@@ -27,7 +27,8 @@ type node struct {
 // cluster is a coordinator and n shards of 3 replicas each, running in-process and wired
 // like the deployment. Heartbeats are sent by beat(), not by timers, so tests control them.
 type cluster struct {
-	coord   *httptest.Server
+	coord   *httptest.Server // public API
+	inner   *httptest.Server // internal API: heartbeats and the set list (ADR-0040)
 	obj     *Coordinator
 	members *Membership
 	leaders *store.Store
@@ -75,6 +76,8 @@ func (c *cluster) startCoordinator(t *testing.T) {
 	c.obj = New(openStore(t), members, 2)
 	c.coord = httptest.NewServer(c.obj.Handler())
 	t.Cleanup(c.coord.Close)
+	c.inner = httptest.NewServer(c.obj.InternalHandler())
+	t.Cleanup(c.inner.Close)
 }
 
 func (c *cluster) startNode(t *testing.T, shardID, id string) *node {
@@ -110,7 +113,7 @@ func (c *cluster) beat(t *testing.T, ids ...string) {
 			n := c.nodes[id]
 			s := n.r.Status()
 			hb, _ := json.Marshal(shard.Heartbeat{Shard: n.shard, Replica: id, Address: n.srv.URL, Epoch: s.Epoch, Last: s.Last})
-			code, body := call(t, "POST", c.coord.URL+"/internal/v1/replicas", string(hb))
+			code, body := call(t, "POST", c.inner.URL+"/internal/v1/replicas", string(hb))
 			if code != 200 {
 				t.Fatalf("heartbeat %s = %d %s", id, code, body)
 			}
@@ -455,21 +458,49 @@ func TestCoordinatorRestartKeepsLeader(t *testing.T) {
 	}
 }
 
-// Spec shard-rebalancing "Base set can't leave": the internal DELETE refuses a base set or
-// any set on the ring (before M5 it dropped them without moving their keys), and forgets
-// a pending set.
+// Spec shard-rebalancing "Base set can't leave": forgetting a set (the admin route since
+// ADR-0040) refuses a base set or any set on the ring (before M5 it dropped them without
+// moving their keys), and forgets a pending set.
 func TestExplicitRemove(t *testing.T) {
 	c := newCluster(t, 2, true)
-	code, body := call(t, "DELETE", c.coord.URL+"/internal/v1/shards/shard-2", "")
+	code, body := call(t, "DELETE", c.coord.URL+"/v1/admin/shards/shard-2", "")
 	expect(t, code, body, 409)
 	for _, id := range []string{"3a", "3b", "3c"} {
 		c.startNode(t, "shard-3", id)
 	}
 	c.beat(t, "3a", "3b", "3c")
-	code, body = call(t, "DELETE", c.coord.URL+"/internal/v1/shards/shard-3", "")
+	code, body = call(t, "DELETE", c.coord.URL+"/v1/admin/shards/shard-3", "")
 	expect(t, code, body, 204)
-	code, body = call(t, "DELETE", c.coord.URL+"/internal/v1/shards/shard-3", "")
+	code, body = call(t, "DELETE", c.coord.URL+"/v1/admin/shards/shard-3", "")
 	expect(t, code, body, 404)
+}
+
+// Spec internal-api "Heartbeat on the public port" (ADR-0040): the public handler has no
+// internal route, and a heartbeat sent there changes nothing; the internal handler has no
+// public one.
+func TestInternalRoutesOnlyOnTheInternalPort(t *testing.T) {
+	c := newCluster(t, 2, true)
+	before := len(c.members.Status())
+	for _, r := range []struct{ method, path, body string }{
+		{"POST", "/internal/v1/replicas", `{"shard":"shard-9","replica":"9a","address":"http://x:1","epoch":0,"last":{"epoch":0,"lsn":0}}`},
+		{"GET", "/internal/v1/shards", ""},
+		{"DELETE", "/internal/v1/shards/shard-2", ""},
+	} {
+		if code, body := call(t, r.method, c.coord.URL+r.path, r.body); code != 404 {
+			t.Errorf("public port: %s %s = %d %s, want 404", r.method, r.path, code, body)
+		}
+	}
+	if after := len(c.members.Status()); after != before {
+		t.Fatalf("sets: %d before, %d after a heartbeat on the public port", before, after)
+	}
+	for _, path := range []string{"/v1/tables", "/v1/admin/cluster", "/health"} {
+		if code, _ := call(t, "GET", c.inner.URL+path, ""); code != 404 {
+			t.Errorf("internal port: GET %s = %d, want 404", path, code)
+		}
+	}
+	if code, _ := call(t, "GET", c.inner.URL+"/internal/v1/shards", ""); code != 200 {
+		t.Fatalf("internal port: set list = %d", code)
+	}
 }
 
 func TestHealth(t *testing.T) {
