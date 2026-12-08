@@ -6,6 +6,9 @@
 - Date: 2026-12-08
 - Supersedes in part ADR-0025 and ADR-0030: the availability SLI and the budget
   alerts' traffic guard leave out requests answered 429 (decision 6).
+- Superseded in part by ADR-0052: the quota is checked before the scope (403s take a
+  token); same-name keys carry one quota; when a bucket is dropped; `ClientThrottled` on
+  two windows; the SLI leaves out 401 and 403 too.
 
 ## Context
 

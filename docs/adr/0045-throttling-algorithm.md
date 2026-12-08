@@ -4,6 +4,8 @@
   drafted"). Drafted with Claude Code for the course's Bonus 1 (API throttling). Accepted
   before the AI design review (task 1.1); what that review changes goes in new ADRs.
 - Date: 2026-12-08
+- Superseded in part by ADR-0052: the server may delay a request by up to 25 ms before
+  refusing it; `kvbench` paces with `golang.org/x/time/rate`, not this bucket.
 
 ## Context
 

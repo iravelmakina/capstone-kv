@@ -4,6 +4,9 @@
   drafted"). Drafted with Claude Code for the course's Bonus 1 (API throttling). Accepted
   before the AI design review (task 1.1); what that review changes goes in new ADRs.
 - Date: 2026-12-08
+- Superseded in part by ADR-0052: the retry jitter (doubling, full); in `auto` the first
+  request goes alone, the client's burst is capped by the server's, and retries go through
+  the client's limiter.
 
 ## Context
 
