@@ -44,6 +44,6 @@
 ## 6. Demo and documentation
 
 - [ ] 6.1 Local demo: a selection of the questions with `make ask` on the seeded local cluster; transcript in `docs/bonus2/demo.md`, including one answer traced through its run record to the coordinator's log lines by request ID
-- [ ] 6.2 `docs/bonus2/analyst.md`: what it does, how to run it, what it can't do, the data-use rule (marked synthetic tables only on the free tier), answers as plain text
-- [ ] 6.3 README: Bonus 2 row with links; `CLAUDE.md` layout gains `docs/bonus2/`
+- [x] 6.2 `docs/bonus2/analyst.md`: what it does, how to run it, what it can't do, the data-use rule (marked synthetic tables only on the free tier), answers as plain text
+- [x] 6.3 README: Bonus 2 row with links; `CLAUDE.md` layout gains `docs/bonus2/`
 - [ ] 6.4 `openspec validate bonus-analyst --strict`; archive after the defense
