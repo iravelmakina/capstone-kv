@@ -104,7 +104,7 @@
 - **Missing:** per-hop timings in one view (spans), host metrics (CPU steal, disk fsync
   time) for the noisy-neighbour question, and the follower's side is joined by LSN, not by
   request ID. Retention: metrics and logs go with the stack (evidence is exported before
-  `make down-app`). A lab restart used to empty them too; fixed, checked locally, not yet
-  in AWS.
+  `make down-app`). A lab restart used to empty them too; fixed, and checked in AWS in lab
+  session 3 (`docs/m4/evidence/aws-deploy.txt`, section M: data from before the restart kept).
 - **Found in the lab:** p99 between 30 and 60 ms was a guess (no bucket in between: 55 ms
   shown for a 38.5 ms write p99). ADR-0031 added buckets at 6, 10, 20, 40 and 50 ms.

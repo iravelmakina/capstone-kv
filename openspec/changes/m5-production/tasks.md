@@ -75,7 +75,7 @@
 - [x] 11.3 Callers: replicas' coordinator URL on the internal port (`scripts/node-boot.sh`, `docker-compose.yml`); `kvscale` forgets through the admin API; `smoke.sh`, `smoke-replica.sh`, `failure-tests.sh`, `local-migrate.sh` use the internal port or the admin API
 - [x] 11.4 `infra/app.yaml`: port 8090 from the replicas' security group only; `make lint`
 - [x] 11.5 Local run: cluster up, smoke, a heartbeat to 8080 refused, failure tests; docs (README, runbook, contracts, W5 note in `docs/m4/ai-review.md`) — *2026-12-08: smoke passed; heartbeat and set list on 8080 404, set list on 8090 200; forget 401 without a key, 403 with the `mcp` key, 404/409 with `ops`, logged with the principal; `scripts/failure-tests.sh` 39 ok on a fresh cluster; `local-migrate.sh` join and leave, 361 writes, 0 lost, forget 204. The first failure-test run failed M3-L8 on a bug from M3, fixed in 10.8*
-- [ ] 11.6 Next lab session: a heartbeat from the monitor to 8080 and 8090 refused, smoke passes
+- [ ] 11.6 Next lab session: a heartbeat from the monitor to 8080 and 8090 refused, smoke passes — *`scripts/m5-lab-check.sh` does it (sections S, I, R), checked locally with SSM replaced by a local shell*
 
 ## 9. Defense material
 

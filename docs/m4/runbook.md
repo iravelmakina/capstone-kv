@@ -17,7 +17,9 @@
 
 Detection time for a node stop, as designed: 15 s of missed heartbeats, ≤ 5 s to the next
 scrape, ≤ 5 s to the next rule evaluation, 5 s `group_wait`: about 30 s, plus delivery.
-Measured values are in `docs/m4/evidence/` (task 8.2).
+Measured in AWS: 17–20 s to firing (`docs/m4/evidence/aws-deploy.txt`, D1, D2, D1', D'').
+Likely why it's shorter: the 15 s count from the last heartbeat, which came 0–5 s before
+the stop, and the scrape and evaluation waits are often shorter than their 5 s maximum.
 
 ## CoordinatorDown (critical)
 
@@ -201,3 +203,9 @@ AWS by `scripts/m4-lab-check.sh`, about an hour in all:
    run with p99 compared to the client's, the monitor stopped and started. It prints
    PASS / FAIL per check and saves everything to `bench-results/<version>/`.
 5. `make down-app`.
+
+For M5's later changes, step 4 is `bash scripts/m5-lab-check.sh` (~10 minutes): smoke, who
+reaches the coordinator's internal port (ADR-0040: the monitor and the client get 404 on
+8080 and no connection on 8090, node A reaches 8090, this laptop gets no connection on 8090
+and 401 without a key), and three coordinator restarts that must keep leaders and epochs
+(task 10.8). The agent's leader transfer (task 8.1) runs with `make ops`, apart from it.

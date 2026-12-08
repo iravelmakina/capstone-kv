@@ -54,7 +54,7 @@
 
 - [x] 7.1 `infra/app.yaml`: `Monitoring` parameter, monitor instance and security group (no public ingress; Loki from the VPC groups); coordinator and shard groups admit the monitor on metrics ports only; `cfn-lint` passes
 - [x] 7.2 Alloy image delivered to private nodes through the artifacts bucket; node boot starts it
-- [x] 7.3 Secrets `velmakina-kv/api-keys`, `velmakina-kv/ops-key` (ops and probe keys) and `velmakina-kv/monitoring` (Telegram bot, chat ID, Grafana admin password) created by the author; the pipeline passes no secret values
+- [x] 7.3 Secrets `velmakina-kv/api-keys`, `velmakina-kv/ops-key` (ops and probe keys) and `velmakina-kv/monitoring` (Telegram bot, chat ID, Grafana admin password) created by the author; the pipeline passes no secret values — *later the probe key got a secret of its own, `velmakina-kv/probe-key` (`scripts/new-api-keys.sh`, `scripts/monitor-boot.sh`): four secrets, as `docs/m4/cost.md` counts*
 
 ## 8. AWS session
 
