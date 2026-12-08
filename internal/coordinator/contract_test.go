@@ -231,7 +231,15 @@ func TestInternalContract(t *testing.T) {
 	c := newCluster(t, 2, true)
 	leader := c.leaderOf(t, "shard-1")
 	co, sh := c.coord.URL, leader.srv.URL
-	follower := c.nodes[c.others(leader.id)[0]].srv.URL
+	// A follower of the same shard: others() lists every replica of the cluster in map
+	// order, so its first entry was sometimes shard-2's leader, which answered 200.
+	var follower string
+	for _, id := range c.others(leader.id) {
+		if c.nodes[id].shard == leader.shard {
+			follower = c.nodes[id].srv.URL
+			break
+		}
+	}
 	key := sh + shard.KeyPath(shard.StorageKey("users", "u1", ""))
 	missing := sh + shard.KeyPath(shard.StorageKey("users", "nope", ""))
 	badKey := sh + "/internal/v1/kv/not*base64"

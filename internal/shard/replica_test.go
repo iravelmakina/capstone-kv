@@ -16,8 +16,10 @@ import (
 	"github.com/iravelmakina/capstone-kv/internal/store"
 )
 
-// Short timings so the failure scenarios run in well under a second each.
-var testCfg = Config{Shard: "shard-1", W: 2, CommitTimeout: 300 * time.Millisecond,
+// Short timings so the failure scenarios run in about a second each. The commit timeout
+// was 300 ms; on a GitHub runner under -race, a follower's fsync and its next pull
+// sometimes took longer, so a write that should commit got 504 (CI run on d4fef80).
+var testCfg = Config{Shard: "shard-1", W: 2, CommitTimeout: time.Second,
 	LongPoll: 200 * time.Millisecond, PullDeadline: time.Second, PullMax: 100}
 
 // node is one replica with its store, HTTP server and pull loop; stop and start it like

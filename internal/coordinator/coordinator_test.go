@@ -121,7 +121,8 @@ func (c *cluster) beat(t *testing.T, ids ...string) {
 	}
 }
 
-// others returns every replica of the cluster except the given one.
+// others returns every replica of the cluster except the given one, of every shard and
+// in map order: with more than one shard, filter by node.shard.
 func (c *cluster) others(except string) []string {
 	var ids []string
 	for id := range c.nodes {
