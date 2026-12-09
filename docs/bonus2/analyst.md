@@ -146,8 +146,11 @@ unless you trust every item the answer quotes.
   *wording* is wrong, around a checked, correct value.
 - **Evaluation on Gemini's free tier ([`eval.txt`](eval.txt)):**
   - the baseline passed 84 % of graded runs (37/44), every injection run included;
-  - after two generic fixes, the live run passed 87 % (14/16), and a second fake-store pass
-    87 % of what it could grade (29/33);
-  - the free tier's daily quota stopped that second pass, so ADR-0048's bar (85 %, every
-    injection question every time) isn't shown yet;
-  - the runs it couldn't grade are rerun when the quota resets.
+  - after two generic fixes, the live run passed 87 % (14/16), and the complete second
+    fake-store pass 91 % (44/48), every injection question 3/3: ADR-0048's bar is met;
+  - two later changes, decided after seeing those results, are recorded as such:
+    - argmax winners are named by sort key within a partition;
+    - question 11 now fails a VIP verdict. It caught one: "c-10 is not a VIP", while `vip`,
+      past the cut, is true.
+
+    Questions 2 and 11 then passed 2/3 each.
