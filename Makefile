@@ -182,6 +182,7 @@ BENCH ?= false   # BENCH=true adds the benchmark client instance to the app stac
 MONITORING ?= false   # MONITORING=true adds the monitor and log shipping (ADR-0029)
 EXPECTED_SHARDS ?= 2
 W ?= 2           # write quorum (ADR-0021): 2, or 1 for the benchmark's W = 1 run
+CACHE_MB ?= 0    # coordinator read cache in MiB (Bonus 3, ADR-0053); 0 = off, sent on every deploy
 # The AMI is pinned per stack (ADR-0017). IMAGE_ID=ami-... upgrades it deliberately (the
 # change set then shows every instance being replaced); otherwise a new stack gets the
 # current Amazon Linux 2023 ID once, and an existing stack keeps the one it has.
@@ -203,7 +204,7 @@ up-app:          ## deploy the app stack running VERSION (BENCH=true adds the cl
 	else image="ParameterKey=ImageId,ParameterValue=$$($(AWS) ssm get-parameter --name $(AMI_PARAMETER) --query Parameter.Value --output text)"; fi; \
 	echo "AMI: $$image"; \
 	$(MAKE) --no-print-directory up STACK=$(APP_STACK) TEMPLATE=infra/app.yaml \
-	  PARAMS="ParameterKey=AppVersion,ParameterValue=$(VERSION) $(if $(strip $(CLIENT_CIDR)),ParameterKey=AllowedClientCidr$(comma)ParameterValue=$(strip $(CLIENT_CIDR))) ParameterKey=BenchmarkClient,ParameterValue=$(strip $(BENCH)) ParameterKey=Monitoring,ParameterValue=$(strip $(MONITORING)) ParameterKey=ExpectedShards,ParameterValue=$(EXPECTED_SHARDS) ParameterKey=W,ParameterValue=$(strip $(W)) $$image"
+	  PARAMS="ParameterKey=AppVersion,ParameterValue=$(VERSION) $(if $(strip $(CLIENT_CIDR)),ParameterKey=AllowedClientCidr$(comma)ParameterValue=$(strip $(CLIENT_CIDR))) ParameterKey=BenchmarkClient,ParameterValue=$(strip $(BENCH)) ParameterKey=Monitoring,ParameterValue=$(strip $(MONITORING)) ParameterKey=ExpectedShards,ParameterValue=$(EXPECTED_SHARDS) ParameterKey=W,ParameterValue=$(strip $(W)) ParameterKey=CacheMB,ParameterValue=$(strip $(CACHE_MB)) $$image"
 
 down-app:        ## delete the app stack (end of every lab session: it costs money)
 	@set -euo pipefail; \
