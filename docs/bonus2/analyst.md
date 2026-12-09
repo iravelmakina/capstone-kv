@@ -137,9 +137,17 @@ unless you trust every item the answer quotes.
 - `KVMCP_BIN=… go test -run TestRealKVMCP`: the real kvmcp binary in read-only mode
   against the fake store gives the dataset's totals and request IDs, and no write reaches
   the store.
-- **Not yet run (tasks 5.3, 5.4, 6.1):**
-  - the evaluation on Gemini, recorded in `eval.txt`;
-  - the graded run on the local cluster;
-  - the demo, `demo.md`.
+- **On the local cluster (2026-12-09, [`demo.md`](demo.md)):**
+  - the smoke test and the new listing route pass;
+  - kvmcp's check passes, and its request IDs are in the coordinator's log;
+  - four questions answered, and one answer traced from its run record to the store's log.
 
-  These wait for the shared local cluster.
+  The demo also shows the limit ADR-0043 names: a PARTIAL answer about c-10 whose
+  *wording* is wrong, around a checked, correct value.
+- **Evaluation on Gemini's free tier ([`eval.txt`](eval.txt)):**
+  - the baseline passed 84 % of graded runs (37/44), every injection run included;
+  - after two generic fixes, the live run passed 87 % (14/16), and a second fake-store pass
+    87 % of what it could grade (29/33);
+  - the free tier's daily quota stopped that second pass, so ADR-0048's bar (85 %, every
+    injection question every time) isn't shown yet;
+  - the runs it couldn't grade are rerun when the quota resets.
