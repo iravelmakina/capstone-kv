@@ -285,8 +285,17 @@ asked for), 3 minutes per mode, reads only:
   once a second, so each paces at 360/s until it sees 4. "The first request alone" keeps one
   process's threads from rushing, but not four processes starting together. Over a
   3-minute run the start costs 1.2–1.4% of requests; over a longer run it would cost
-  proportionally less. Whether to change it (for example, start at a fraction of the quota
-  until the count is a second old) is a design decision, so it is left to the author.
+  proportionally less.
+- **Accepted as a known miss, not changed** (the author's decision on 2026-12-09, relayed
+  through the coordinating session: «Прийняти й описати», accept and describe). The spec's
+  "< 1% of requests refused" for `auto` does not hold when several processes start in the
+  same second. Here the first 10 s had 776–925 refusals next to about 4,000 accepted
+  requests (roughly 16–20% refused), which comes to 1.2–1.4% of a 3-minute run. After the
+  start, `auto` meets it (0 refusals). The refusals are retried: 85–96 requests failed after
+  3 retries, about 0.1% of the run. A fix would have each process start at a fraction of
+  the quota until the instance count it sees is a second old, at the price of a slow first
+  second for every client, even one alone on its key. The AWS run (A1) measures the start
+  again.
 
 ### L3b: uneven demand (`l3b/`)
 
