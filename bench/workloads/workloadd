@@ -1,0 +1,8 @@
+# Workload D, "read latest": 95% reads, 5% inserts, reads favour the newest records
+# (YCSB's workloadd). Bonus 3: the hard case for an invalidate-only cache.
+operationcount=1000000
+readproportion=0.95
+updateproportion=0
+scanproportion=0
+insertproportion=0.05
+requestdistribution=latest
