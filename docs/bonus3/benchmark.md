@@ -170,7 +170,7 @@ hasn't reached its steady state of evictions and collections in one minute.
 | --- | --- | --- |
 | B, coordinator alone on 1 CPU | +25 to +31% at h ≈ 0.8–0.9 | **+50% at h = 0.63** with GOMAXPROCS=1, of which ≈ +11% is the heap (+67% with 12 schedulers) |
 | B, coordinator and Alloy on one CPU | +10 to +20% | **+42%, +45%** (two 1-minute runs) |
-| B in AWS | +13 to +15% | not measured (task 7.1) |
+| B in AWS | +13 to +15% (with the log shipping) | **+45%**, but without the log shipping, one run each (see "In AWS") |
 | C | a little more than B | **+50%** (GOMAXPROCS=1; +74% with 12): about the same as B |
 | A | about 0 (±5%) | **+3%**: yes |
 | D | little or nothing | **+108%**: wrong |
@@ -190,6 +190,45 @@ for three reasons:
    (next section).
 3. **D:** YCSB's "latest" reads a new record many times, not once, so only its first
    read misses. The prediction's "read right after insert" assumed one read per record.
+
+### In AWS (task 7.1, 2026-12-09)
+
+One lab session, ADR-0053's plan: release `0f988ec93d65`, `make up-app BENCH=true`, one
+run of B, then `make up-app BENCH=true CACHE_MB=64` (the coordinator stops and starts; the
+nodes keep running) and the same run. Coordinator t3.medium (2 vCPUs, so `GOMAXPROCS` is
+2), nodes t3.small, the client on its own instance with `bench-aws`'s settings: 16 threads
+(the local runs used 64), 100,000 records, 1,000,000 operations. The commands, the change sets and the summaries are in
+[`evidence/aws-cache-run-20261209.txt`](evidence/aws-cache-run-20261209.txt).
+
+| B in AWS | Cache off | 64 MB | Change |
+| --- | ---: | ---: | ---: |
+| Throughput, ops/s | 3,958 | 5,728 | **+45%** |
+| Reads, ops/s | 3,760 | 5,441 | +45% |
+| Updates, ops/s | 198 | 287 | +45% |
+| Read p50 / p99 | 3.4 / 10.3 ms | 1.8 / 11.0 ms | p50 −47% |
+| Update p50 / p99 | 8.4 / 16.3 ms | 8.7 / 19.2 ms | p99 +18% |
+| Run time | 253 s | 175 s | |
+
+What this run does and doesn't show:
+
+- **It isn't the run the prediction was for.** The stack was deployed without
+  `MONITORING=true`, so there was no monitor and no Grafana Alloy on the coordinator. The
+  +13–15% (ADR-0051, decision 5) assumed that the log shipping takes about half of the
+  coordinator's instance and that a hit doesn't save it. Without it the coordinator is
+  closer to the local process-bound runs, and +45% sits next to their +50%. The command
+  list Claude Code gave the author left `MONITORING=true` out; ADR-0053 didn't name it
+  either. **The prediction with the log shipping is still untested.**
+- **The hit ratio wasn't measured.** It comes from the request log in Loki, and there was
+  no Loki. With the same workload and cache size as locally it is probably near 0.6, but
+  that is an assumption.
+- **One run per setting.** Locally, two runs of the same setting differed by up to 7%. +45%
+  is far outside that, but the off run was always first and the on run second, after the
+  nodes had served one full run. A warmer page cache on the nodes would favour the second
+  run; one run per setting can't separate that.
+- **No CPU numbers.** Without Prometheus there is no coordinator CPU per 1,000 reads, the
+  primary metric. Only throughput and latency.
+- **Writes got a little slower at the tail** (update p99 16 → 19 ms), as locally: the
+  replicas serve a higher total rate.
 
 ### Where the gain comes from: the cache, and the heap
 
@@ -332,7 +371,7 @@ write, is enough.
   without the cache alike. They come from YCSB keys the load phase never inserted: the
   same key answers 404 with `no-cache`. This is not a cache bug.
 - **Not measured.**
-  - AWS (task 7.1): it needs a lab session and the author's approval of the budget.
+  - AWS with the log shipping on (task 7.1 ran without it, see "In AWS").
   - RSS before and after: the heap is shown above instead.
 - **Mutex contention.** A 25-second CPU profile of the coordinator under B with the
   64 MB cache shows the cache's own code at about 1% (`Fill` 1.1%; `Get` below the
@@ -364,3 +403,7 @@ control-question notes now?"), on Claude Code's recommendation, for four reasons
    and is available with `GOGC`. Another fix the runs found (GOMAXPROCS in a CPU-limited
    container) is worth more than the cache. Neither is part of this change.
 4. **M5's numbers stay valid.** M5 was defended with the cache absent.
+
+*Added after task 7.1 (2026-12-09):* reason 1 is now measured in part. In AWS without the
+log shipping B gained +45% (see "In AWS"); with it, it is still unmeasured. Reasons 2–4
+don't depend on the number, and the default isn't revisited here.

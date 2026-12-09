@@ -79,7 +79,7 @@
 
 ## 7. AWS (only with the author's approval)
 
-- [ ] 7.1 The author decides from the budget (recommended: yes, shared with Bonus 1's lab) whether B and A run in AWS with the cache off and on. If yes: a new ADR for the template parameter (`CacheMB`, default 0), then the template change, then one lab session (shared with Bonus 1's if both are ready). If no: `docs/bonus3/benchmark.md` says the AWS numbers were not taken, and why
+- [x] 7.1 The author decides from the budget (recommended: yes, shared with Bonus 1's lab) whether B and A run in AWS with the cache off and on. If yes: a new ADR for the template parameter (`CacheMB`, default 0), then the template change, then one lab session (shared with Bonus 1's if both are ready). If no: `docs/bonus3/benchmark.md` says the AWS numbers were not taken, and why — done 2026-12-09: the author chose yes; ADR-0053 and the template change (PR #10); one lab session for the cache alone (Bonus 1 wasn't ready), B only, cache off then 64 MB: +45%, but deployed without the log shipping, so the ADR-0051 AWS prediction is still untested (`docs/bonus3/benchmark.md`, "In AWS"; `docs/bonus3/evidence/aws-cache-run-20261209.txt`)
 
 ## 8. Wrap-up
 
