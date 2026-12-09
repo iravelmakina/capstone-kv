@@ -6,6 +6,7 @@ package coordinator
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/iravelmakina/capstone-kv/internal/auth"
 	"github.com/iravelmakina/capstone-kv/internal/buildinfo"
+	"github.com/iravelmakina/capstone-kv/internal/health"
 	"github.com/iravelmakina/capstone-kv/internal/httpx"
 	"github.com/iravelmakina/capstone-kv/internal/ring"
 	"github.com/iravelmakina/capstone-kv/internal/shard"
@@ -70,11 +72,13 @@ func New(tables *store.Store, members *Membership, r int) *Coordinator {
 	}
 }
 
-// Handler returns the coordinator's routes: the public API plus the internal membership
-// endpoints.
+// Handler returns the coordinator's public routes. The internal membership routes are on
+// InternalHandler, served on a port only the replicas reach (ADR-0040).
 func (c *Coordinator) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /health", c.health)
+	// Liveness, readiness and build version (M5), without a key, like /health.
+	health.Register(mux, health.NewVersion("coordinator", "", ""), c.members.Readiness)
 
 	// Public routes are observed: request ID, metrics, one log line each (ADR-0025, 0029).
 	table := func(*http.Request) string { return "table" }
@@ -89,9 +93,27 @@ func (c *Coordinator) Handler() http.Handler {
 		mux.HandleFunc("DELETE "+p, c.observe(itemOp, c.item))
 	}
 
+	// Admin (M5): planned leader transfer, admin scope (ADR-0036).
+	admin := func(*http.Request) string { return "admin" }
+	mux.HandleFunc("POST /v1/admin/shards/{id}/leader", c.observe(admin, c.transferLeader))
+	status := func(*http.Request) string { return "status" }
+	mux.HandleFunc("GET /v1/admin/cluster", c.observe(status, c.cluster))
+	mux.HandleFunc("POST /v1/admin/migrations", c.observe(admin, c.startMigration))
+	mux.HandleFunc("GET /v1/admin/migrations/current", c.observe(status, c.currentMigration))
+	mux.HandleFunc("DELETE /v1/admin/migrations/current", c.observe(admin, c.abortMigration))
+	// Forgetting a retired or pending set: was DELETE /internal/v1/shards/{id}, without a
+	// key, on this port (ADR-0040).
+	mux.HandleFunc("DELETE /v1/admin/shards/{id}", c.observe(admin, c.removeShard))
+	return mux
+}
+
+// InternalHandler returns the routes only the replicas need: heartbeats, and the list of
+// sets for scripts on the coordinator's own host. No key: the port's security group admits
+// the replicas only (ADR-0040), as port 8081 does for the replicas' internal API.
+func (c *Coordinator) InternalHandler() http.Handler {
+	mux := http.NewServeMux()
 	mux.HandleFunc("POST /internal/v1/replicas", c.heartbeat)
 	mux.HandleFunc("GET /internal/v1/shards", c.listShards)
-	mux.HandleFunc("DELETE /internal/v1/shards/{id}", c.removeShard)
 	return mux
 }
 
@@ -228,25 +250,59 @@ func (c *Coordinator) item(w http.ResponseWriter, r *http.Request) {
 }
 
 // write sends a put or delete to the shard's leader and relays the answer (ADR-0021).
+// During a planned leader transfer (ADR-0036) it waits out the shard's write hold first,
+// and during a migration's cutover (ADR-0033) the hold on the moving key's source; a write
+// the leader refused with 409 (stepping down, or the key frozen as "moved") waits for the
+// holds too and goes once more to whoever owns and leads then: the refused write was never
+// appended, so sending it again can't apply it twice.
 func (c *Coordinator) write(w http.ResponseWriter, ri *reqInfo, in http.Header, method string, routing []byte, path string, body []byte) {
-	id, addr, ok := c.members.WriteTarget(routing)
-	ri.shard = id
-	if !ok {
-		c.fail(w, id, http.StatusServiceUnavailable, "shard "+id+" has no live leader")
-		return
-	}
-	req, _ := http.NewRequest(method, addr+path, bytes.NewReader(body))
-	req.Header.Set(httpx.HeaderRequestID, ri.id)
-	for _, h := range versionRequestHeaders { // a retry's stamp, conditions (ADR-0028)
-		if v := in.Get(h); v != "" {
-			req.Header.Set(h, v)
+	ctx := context.Background()
+	var resp *http.Response
+	var id string
+	for attempt := 0; ; attempt++ {
+		var addr string
+		var ok bool
+		id, addr, ok = c.members.WriteTarget(routing)
+		ri.shard = id
+		if held := c.members.WaitHold(ctx, id); held > 0 {
+			c.metrics.hold.With(id).Observe(held.Seconds())
+			id, addr, ok = c.members.WriteTarget(routing)
 		}
-	}
-	resp, err := c.client.Do(req)
-	if err != nil {
-		// Alive by heartbeat but not answering: same honest answer, try later.
-		c.fail(w, id, http.StatusServiceUnavailable, "leader of "+id+" did not answer")
-		return
+		if src, held := c.members.WaitCutover(ctx, routing); held > 0 { // a migration's cutover (ADR-0033)
+			c.metrics.hold.With(src).Observe(held.Seconds())
+			id, addr, ok = c.members.WriteTarget(routing)
+			ri.shard = id
+		}
+		if !ok {
+			c.fail(w, id, http.StatusServiceUnavailable, "shard "+id+" has no live leader")
+			return
+		}
+		req, _ := http.NewRequest(method, addr+path, bytes.NewReader(body))
+		req.Header.Set(httpx.HeaderRequestID, ri.id)
+		for _, h := range versionRequestHeaders { // a retry's stamp, conditions (ADR-0028)
+			if v := in.Get(h); v != "" {
+				req.Header.Set(h, v)
+			}
+		}
+		var err error
+		resp, err = c.client.Do(req)
+		if err != nil {
+			// Alive by heartbeat but not answering: same honest answer, try later.
+			c.fail(w, id, http.StatusServiceUnavailable, "leader of "+id+" did not answer")
+			return
+		}
+		if resp.StatusCode != http.StatusConflict || attempt > 0 {
+			break
+		}
+		// 409: not (or no longer) the leader, or "moved" (the key's source froze it in a
+		// cutover). Retry once if leadership or ownership is moving or moved.
+		held := c.members.WaitHold(ctx, id)
+		_, cut := c.members.WaitCutover(ctx, routing)
+		_, now, _ := c.members.WriteTarget(routing)
+		if held == 0 && cut == 0 && now == addr {
+			break // nothing changed: answer as before
+		}
+		resp.Body.Close()
 	}
 	defer resp.Body.Close()
 	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
@@ -433,14 +489,49 @@ func (c *Coordinator) heartbeat(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, answer)
 }
 
+// transferLeader is POST /v1/admin/shards/{id}/leader {"to": "<replica>"}: a planned
+// leader transfer (ADR-0036). 200 with the new epoch and leader; 404 for an unknown shard
+// or replica; 409 when it can't happen or was abandoned (the old leader still leads).
+func (c *Coordinator) transferLeader(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		To string `json:"to"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil || !validName.MatchString(body.To) {
+		httpx.WriteError(w, http.StatusBadRequest, `body must be {"to": "<replica ID>"}`)
+		return
+	}
+	id := r.PathValue("id")
+	info(r).shard = id
+	ans, err := c.members.Transfer(r.Context(), id, body.To)
+	var te *TransferError
+	switch {
+	case errors.As(err, &te):
+		httpx.WriteError(w, te.Status, te.Msg)
+	case err != nil:
+		httpx.WriteError(w, http.StatusInternalServerError, err.Error())
+	default:
+		httpx.WriteJSON(w, http.StatusOK, map[string]any{"shard": id, "leader": ans.Leader, "epoch": ans.Epoch})
+	}
+}
+
 func (c *Coordinator) listShards(w http.ResponseWriter, r *http.Request) {
 	httpx.WriteJSON(w, http.StatusOK, c.members.Status())
 }
 
+// removeShard is DELETE /v1/admin/shards/{id}: the coordinator forgets a retired or
+// pending set (204); 404 for an unknown one, 409 for a base set or one on the ring.
 func (c *Coordinator) removeShard(w http.ResponseWriter, r *http.Request) {
-	if !c.members.Remove(r.PathValue("id")) {
-		httpx.WriteError(w, http.StatusNotFound, "shard not found")
-		return
+	var se *StatusError
+	id := r.PathValue("id")
+	info(r).shard = id
+	switch err := c.members.Remove(id); {
+	case errors.As(err, &se):
+		httpx.WriteError(w, se.Status, se.Msg)
+	case err != nil:
+		httpx.WriteError(w, http.StatusInternalServerError, err.Error())
+	default:
+		w.WriteHeader(http.StatusNoContent)
 	}
-	w.WriteHeader(http.StatusNoContent)
 }

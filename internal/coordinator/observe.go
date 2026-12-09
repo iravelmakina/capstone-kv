@@ -3,13 +3,16 @@ package coordinator
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/iravelmakina/capstone-kv/internal/auth"
+	"github.com/iravelmakina/capstone-kv/internal/buildinfo"
 	"github.com/iravelmakina/capstone-kv/internal/httpx"
 	"github.com/iravelmakina/capstone-kv/internal/metrics"
 )
@@ -40,6 +43,7 @@ type coordMetrics struct {
 	reg      *metrics.Registry
 	requests *metrics.CounterVec   // kv_requests_total{op,code,shard,principal}
 	latency  *metrics.HistogramVec // kv_request_duration_seconds{op,shard}
+	hold     *metrics.HistogramVec // kv_write_hold_seconds{shard}
 }
 
 func newCoordMetrics(m *Membership) *coordMetrics {
@@ -50,6 +54,8 @@ func newCoordMetrics(m *Membership) *coordMetrics {
 			"Public API requests by operation, status code, shard and API key name.", "op", "code", "shard", "principal"),
 		latency: reg.Histogram("kv_request_duration_seconds",
 			"Public API request latency at the coordinator, by operation and shard.", metrics.LatencyBuckets, "op", "shard"),
+		hold: reg.Histogram("kv_write_hold_seconds",
+			"Time writes waited on a shard's write hold (planned leader transfer, ADR-0036).", metrics.LatencyBuckets, "shard"),
 	}
 	reg.GaugeFunc("kv_replica_up", "1 if the replica has sent a heartbeat within the timeout.",
 		[]string{"shard", "replica", "node"}, func() []metrics.Sample {
@@ -91,7 +97,82 @@ func newCoordMetrics(m *Membership) *coordMetrics {
 			}
 			return out
 		})
+	reg.GaugeFunc("kv_shard_state", "1 for each replica set's state: pending, active, leaving or retired (ADR-0033).",
+		[]string{"shard", "state"}, func() []metrics.Sample {
+			var out []metrics.Sample
+			for _, s := range m.Status() {
+				out = append(out, metrics.Sample{Labels: []string{s.ID, s.State}, Value: 1})
+			}
+			return out
+		})
+	reg.Gauge("kv_ring_shards", "Replica sets on the hash ring (active or leaving): the store's capacity in sets.",
+		func() float64 {
+			n := 0
+			for _, s := range m.Status() {
+				if onRing(s.State) {
+					n++
+				}
+			}
+			return float64(n)
+		})
+	reg.Gauge("kv_migration_running", "1 while a migration (a ring change, ADR-0033) is running.", func() float64 {
+		return boolValue(m.CurrentMigration().Running())
+	})
+	reg.GaugeFunc("kv_migration_phase", "1 for the current (or last) migration's phase.", []string{"migration", "phase"},
+		func() []metrics.Sample {
+			if mg := m.CurrentMigration(); mg != nil {
+				return []metrics.Sample{{Labels: []string{mg.ID, mg.Phase}, Value: 1}}
+			}
+			return nil
+		})
+	reg.CounterFunc("kv_migration_progress_total",
+		"Records copied or scanned and steps completed by the migration runner; flat while running = stalled.",
+		func() float64 { return float64(m.migProgress.Load()) })
+	sourceSamples := func(value func(*SourceProgress) float64) func() []metrics.Sample {
+		return func() []metrics.Sample {
+			mg := m.CurrentMigration()
+			if !mg.Running() {
+				return nil
+			}
+			var out []metrics.Sample
+			for src, p := range mg.Sources {
+				out = append(out, metrics.Sample{Labels: []string{src}, Value: value(p)})
+			}
+			return out
+		}
+	}
+	reg.GaugeFunc("kv_migration_records_copied", "Running migration: records applied on new owners, per source.",
+		[]string{"source"}, sourceSamples(func(p *SourceProgress) float64 { return float64(p.Copied) }))
+	reg.GaugeFunc("kv_migration_records_left", "Running migration: committed records the source still has to send (tail).",
+		[]string{"source"}, sourceSamples(func(p *SourceProgress) float64 { return float64(max(p.Left, 0)) }))
+	reg.Gauge("kv_nodes", "Nodes (instances) the coordinator knows a live replica on: capacity in machines.", func() float64 {
+		nodes := map[string]bool{}
+		for _, s := range m.Status() {
+			for _, r := range s.Replicas {
+				if r.Available {
+					nodes[nodeOf(r.Address)] = true
+				}
+			}
+		}
+		return float64(len(nodes))
+	})
+	reg.GaugeFunc("kv_node_leaders", "Shard leaders running on each node (ADR-0036: at most one where possible).",
+		[]string{"node"}, func() []metrics.Sample {
+			perNode, _ := m.LeaderPlacement()
+			out := make([]metrics.Sample, 0, len(perNode))
+			for node, n := range perNode {
+				out = append(out, metrics.Sample{Labels: []string{node}, Value: float64(n)})
+			}
+			return out
+		})
+	reg.Gauge("kv_leaders_colocated",
+		"Shards whose leader shares a node with another leader while a live follower is on a leaderless node.",
+		func() float64 {
+			_, colocated := m.LeaderPlacement()
+			return float64(len(colocated))
+		})
 	reg.AddRuntime()
+	reg.AddBuildInfo(buildinfo.Version, "coordinator")
 	return cm
 }
 
@@ -144,6 +225,10 @@ func scopeOf(op, method string) string {
 		return auth.Delete
 	case op == "table" && method == http.MethodPost:
 		return auth.Admin
+	case op == "admin": // M5 admin actions: migrations, leader transfer
+		return auth.Admin
+	case op == "status": // M5 admin reads: cluster state, migration
+		return auth.Status
 	}
 	return auth.Read
 }
@@ -195,6 +280,41 @@ func (c *Coordinator) authorize(w http.ResponseWriter, r *http.Request, ri *reqI
 		return false
 	}
 	return true
+}
+
+// SDHandler is Prometheus' HTTP service discovery for the replicas (ADR-0035): every
+// replica of a set that isn't retired, at its metrics port (its API port + 1100: 9181-9183
+// in AWS, 9180 inside each local container). New replica sets are scraped as soon as they
+// register, without editing a target list. Served on the metrics port, next to /metrics.
+func (c *Coordinator) SDHandler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		targets := []string{}
+		for _, s := range c.members.Status() {
+			if s.State == StateRetired {
+				continue
+			}
+			for _, r := range s.Replicas {
+				if t := metricsTarget(r.Address); t != "" {
+					targets = append(targets, t)
+				}
+			}
+		}
+		sort.Strings(targets)
+		httpx.WriteJSON(w, http.StatusOK, []map[string]any{{"targets": targets}})
+	})
+}
+
+// metricsTarget is host:port of a replica's metrics listener, from its API address.
+func metricsTarget(address string) string {
+	u, err := url.Parse(address)
+	if err != nil || u.Hostname() == "" {
+		return ""
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		return ""
+	}
+	return net.JoinHostPort(u.Hostname(), strconv.Itoa(port+1100))
 }
 
 // MetricsHandler serves the coordinator's metrics, on the metrics port (ADR-0025).

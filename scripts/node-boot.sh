@@ -5,6 +5,11 @@
 #
 #   node-boot.sh <bucket> <version> coordinator <expected-shards> <w>
 #   node-boot.sh <bucket> <version> node <coordinator-private-ip> <w> <shard>=<replica>:<port>...
+#   node-boot.sh <bucket> <version> node-from-tags <coordinator-private-ip> <w>
+#
+# node-from-tags (M5, ADR-0035): an instance of an extra replica set's Auto Scaling group
+# reads its shard, replica ID and port from its instance tags (kv-shard, kv-replica,
+# kv-port, set by the group) and runs that one replica, like "node".
 #
 # KV_MONITOR_IP (environment, M4): the monitor's private IP; when set, Grafana Alloy ships
 # the containers' logs to its Loki (ADR-0029). Each container's /metrics is published on its
@@ -24,6 +29,12 @@ TOKEN=$(curl -sf -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-me
 md() { curl -sf -H "X-aws-ec2-metadata-token: $TOKEN" "http://169.254.169.254/latest/meta-data/$1"; }
 MY_IP=$(md local-ipv4)
 REGION=$(md placement/region)
+
+if [ "$ROLE" = node-from-tags ]; then
+  SPEC="$(md tags/instance/kv-shard)=$(md tags/instance/kv-replica):$(md tags/instance/kv-port)"
+  set -- "$1" "$2" node "$4" "$5" "$SPEC"
+  ROLE=node
+fi
 
 # 1. Docker, from the Amazon Linux package repositories (hosted in S3).
 command -v docker >/dev/null || dnf install -y docker
@@ -56,7 +67,7 @@ case "$ROLE" in
       --output text --region "$REGION" > "$KEYS/api-keys.json.new"
     mv "$KEYS/api-keys.json.new" "$KEYS/api-keys.json"
     chown -R 65532:65532 "$KEYS"
-    docker run -d --name kv-coordinator --restart always -p 8080:8080 -p 9180:9180 -v "$(datadir coordinator)":/data \
+    docker run -d --name kv-coordinator --restart always -p 8080:8080 -p 8090:8090 -p 9180:9180 -v "$(datadir coordinator)":/data \
       -e KV_ROLE=coordinator -e KV_EXPECTED_SHARDS="$EXPECTED" -e KV_REPLICAS=3 -e KV_W="$W" \
       -e KV_LEADERS=shard-1=1a,shard-2=2b -e KV_API_KEYS_FILE=/data/keys/api-keys.json "$IMAGE"
     ;;
@@ -68,7 +79,7 @@ case "$ROLE" in
       REPLICA=${rest%%:*} PORT=${rest#*:}
       docker run -d --name "kv-$REPLICA" --restart always -p "$PORT:8080" -p "$((PORT + 1100)):9180" -v "$(datadir "$REPLICA")":/data \
         -e KV_ROLE=shard -e KV_SHARD="$SHARD" -e KV_REPLICA="$REPLICA" -e KV_W="$W" \
-        -e KV_COORDINATOR_URL="http://$COORDINATOR_IP:8080" \
+        -e KV_COORDINATOR_URL="http://$COORDINATOR_IP:8090" \
         -e KV_ADVERTISE_URL="http://$MY_IP:$PORT" "$IMAGE"
     done
     ;;

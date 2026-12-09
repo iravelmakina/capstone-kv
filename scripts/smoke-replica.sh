@@ -20,6 +20,9 @@ if [ -n "${KV_API_KEY:-}" ]; then
   printf 'header = "Authorization: Bearer %s"\n' "$KV_API_KEY" > "$CURL_HOME/.curlrc"
 fi
 BASE=$1
+# The coordinator's internal port, for the list of replica sets (ADR-0040): the same host,
+# port 8090. Reached from the coordinator's own host or locally, never from outside.
+INTERNAL=${KV_INTERNAL_URL:-${BASE%:*}:8090}
 PHASE=$2
 HOST=${3:-}
 TABLE=smoke
@@ -27,14 +30,15 @@ KEYS=10   # ten random keys: all in one shard with probability 2^-9
 
 fail() { echo "FAIL $*"; exit 1; }
 
-# The coordinator's view of the replica sets (GET /internal/v1/shards), asked one question:
+# The coordinator's view of the replica sets (GET /internal/v1/shards on its internal port),
+# asked one question:
 #   pick              a host with no leader on it (first in sort order), or nothing
 #   leaders HOST      the shards whose leader is on HOST
 #   down HOST         yes if every replica on HOST is reported unavailable
 #   targets HOST      "shard=epoch:lsn ...": the last record of each leader with a replica on HOST
 #   reached HOST T    yes if every replica on HOST is available and at or past its target in T
 ask() {
-  curl -s -m 5 "$BASE/internal/v1/shards" | python3 -c '
+  curl -s -m 5 "$INTERNAL/internal/v1/shards" | python3 -c '
 import json, sys
 from urllib.parse import urlparse
 what, host = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else "")

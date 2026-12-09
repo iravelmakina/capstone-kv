@@ -2,7 +2,8 @@
 
 > Written by Claude Code for M4 (task 9.1); the author reviews it. One section per alert in
 > `monitoring/rules.yml`. Where to look: Grafana (dashboard "capstone-kv"), Loki through
-> Grafana's Explore view, `GET /internal/v1/shards` on the coordinator.
+> Grafana's Explore view, `GET /internal/v1/shards` on the coordinator's internal port 8090
+> (on its own host; ADR-0040), or `GET /v1/admin/cluster` with a key from anywhere.
 
 ## Getting there
 
@@ -10,13 +11,15 @@
 | --- | --- | --- |
 | Grafana | http://localhost:3000 | `make grafana` (SSM port forwarding), then http://localhost:3000 |
 | Prometheus, Alertmanager | http://localhost:9090, :9093 | `make prometheus` (same way) |
-| Replica sets | `curl localhost:8080/internal/v1/shards` | on the coordinator through SSM, or from the laptop if its IP is allowed |
+| Replica sets | `curl localhost:8090/internal/v1/shards` | on the coordinator through SSM (port 8090 admits only the replicas, ADR-0040); from the laptop, `GET /v1/admin/cluster` with the ops key |
 | Logs of one request | dashboard panel "Logs of one request", type the request ID | the same |
 | Telegram | the chat the bot writes to (`secrets/telegram/`) | the same bot, from `velmakina-kv/monitoring` |
 
 Detection time for a node stop, as designed: 15 s of missed heartbeats, ≤ 5 s to the next
 scrape, ≤ 5 s to the next rule evaluation, 5 s `group_wait`: about 30 s, plus delivery.
-Measured values are in `docs/m4/evidence/` (task 8.2).
+Measured in AWS: 17–20 s to firing (`docs/m4/evidence/aws-deploy.txt`, D1, D2, D1', D'').
+Likely why it's shorter: the 15 s count from the last heartbeat, which came 0–5 s before
+the stop, and the scrape and evaluation waits are often shorter than their 5 s maximum.
 
 ## CoordinatorDown (critical)
 
@@ -60,6 +63,54 @@ Writes to that shard get 503; reads too if fewer than 2 replicas are live.
 **Do:** bring back any replica of that shard: with two live replicas and the old leader
 silent, the coordinator promotes the more up-to-date one. Never force a promotion by hand:
 that is how committed writes get lost.
+
+## ScaleOutDue (info, M5)
+
+**Means:** a shard's write p99 at the coordinator has been above 50 ms for 3 minutes at
+>= 100 requests/s, and its leader's own write p99 is above 40 ms, so the time is spent in
+the shard (ADR-0032). Reads don't scale: on reads the coordinator saturates before the
+replicas slow down (ADR-0037); slow reads show as `CoordinatorBound`.
+**Check:** the executor's log (`make autoscale`): it either started a scale-out or names the
+guard that blocked it (a replica down, a migration or hold, the cooldown, the upper bound).
+**Do:** nothing while the executor runs. With it off, the ops agent proposes `scale_up`.
+If the executor reports "blocked: upper bound" (also in the chat), the store has its 3 sets
+and still can't keep up (lab session 4, 1,500 ops/s for 30 minutes): there's no fourth set
+(ADR-0035, the lab's 9-instance limit). Lower the load at its source, or accept the latency
+and watch the error budget; bigger instances need a redeploy with another type.
+
+## CoordinatorBound (info, M5)
+
+**Means:** requests are slow at the coordinator but not in the shard, so a new replica set
+wouldn't help (ADR-0037). Label `cause`: `write` (coordinator write p99 > 50 ms, leader
+<= 40 ms), `read` (coordinator read p99 > 12 ms, every replica <= 8 ms) or `cpu` (the
+coordinator using over 85% of its CPUs, ADR-0039). Lab session 1 showed the read case under
+workload B: the coordinator at 99% CPU, the replicas at 4 ms.
+**Check:** `rate(process_cpu_seconds_total{job="coordinator"}[2m]) / go_gomaxprocs` (the
+same as EC2's CPUUtilization; it runs in unlimited credit mode), `go_goroutines`, its log
+volume.
+**Do:** reduce load; the coordinator can't grow beyond t3.medium in the lab (ADR-0035), so
+the ceiling is what it is. Never scale out for it.
+
+## MigrationStalled (info, M5)
+
+**Means:** a migration (a replica set joining or leaving the ring, ADR-0033) has copied,
+scanned or switched nothing for 5 minutes.
+**Check:** `GET /v1/admin/migrations/current` (phase, per-source progress) and the
+coordinator's log lines starting `migration`: an unreachable target or source leader, or a
+cutover that keeps missing its 2 s deadline.
+**Do:** fix the unreachable set (it is usually a replica or node alert too). Before any
+source has cut over, `DELETE /v1/admin/migrations/current` aborts it (or the ops agent
+proposes `abort_migration`); after a cutover it can only finish.
+
+## LeadersColocated (info, M5)
+
+**Means:** for 2 minutes a node has led two or more shards while one of those shards has a
+live follower on a node that leads nothing (ADR-0036). Nothing is broken, but losing that
+node would stop two shards' writes at once (M4 drill D2: ≈ 0.93% of an hour's requests).
+**Check:** `kv_node_leaders` per node; `GET /internal/v1/shards` for leaders and addresses.
+**Do:** nothing moves on its own. Let the ops agent propose a `transfer_leader` and approve
+it, or call `POST /v1/admin/shards/{id}/leader` yourself (M5 task 4.2). Not during a
+migration or a node failure.
 
 ## ScrapeFailing (warning)
 
@@ -124,7 +175,7 @@ monitor itself is alive.
 **If the message stops:** the monitor is down and nothing is being watched. Check the
 monitor instance (`aws ec2 describe-instances`, SSM, `docker ps`); its containers restart
 by themselves. Until it is back, watch the store by hand: `/health` on the coordinator and
-`GET /internal/v1/shards`.
+`GET /v1/admin/cluster`.
 
 ## Following one request
 
@@ -152,3 +203,9 @@ AWS by `scripts/m4-lab-check.sh`, about an hour in all:
    run with p99 compared to the client's, the monitor stopped and started. It prints
    PASS / FAIL per check and saves everything to `bench-results/<version>/`.
 5. `make down-app`.
+
+For M5's later changes, step 4 is `bash scripts/m5-lab-check.sh` (~10 minutes): smoke, who
+reaches the coordinator's internal port (ADR-0040: the monitor and the client get 404 on
+8080 and no connection on 8090, node A reaches 8090, this laptop gets no connection on 8090
+and 401 without a key), and three coordinator restarts that must keep leaders and epochs
+(task 10.8). The agent's leader transfer (task 8.1) runs with `make ops`, apart from it.

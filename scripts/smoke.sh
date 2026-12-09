@@ -3,7 +3,7 @@
 #   KV_API_KEY=<ops key> scripts/smoke.sh [base-url] [expected-version]   (default http://localhost:8080)
 # Used locally after `docker compose up` and by the CI smoke job on the coordinator, which
 # passes the release it deployed: then the coordinator and every registered shard must
-# report exactly that version in /health. (Shard addresses are private: the version check
+# report exactly that version in /version (M5). (Shard addresses are private: the version check
 # runs only where they are reachable, i.e. on the coordinator, not on a laptop.)
 # Exits non-zero at the first unexpected status.
 set -euo pipefail
@@ -16,6 +16,9 @@ if [ -n "${KV_API_KEY:-}" ]; then
   printf 'header = "Authorization: Bearer %s"\n' "$KV_API_KEY" > "$CURL_HOME/.curlrc"
 fi
 BASE=${1:-http://localhost:8080}
+# The coordinator's internal port, for the list of replica sets (ADR-0040): the same host,
+# port 8090. Reached from the coordinator's own host or locally, never from outside.
+INTERNAL=${KV_INTERNAL_URL:-${BASE%:*}:8090}
 EXPECT_VERSION=${2:-}
 TABLE=smoke
 KEY="item-$(date +%s)-$RANDOM"   # a fresh key each run, so runs don't affect each other
@@ -44,12 +47,12 @@ for _ in $(seq 60); do
 done
 curl -s "$BASE/health" | grep -q '"ready":true' || { echo "FAIL coordinator not ready"; exit 1; }
 
-version_of() { curl -s "$1/health" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p'; }
+version_of() { curl -s "$1/version" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p'; }
 
 if [ -n "$EXPECT_VERSION" ]; then
   check "coordinator version" "$EXPECT_VERSION" "$(version_of "$BASE")"
   # Every shard the coordinator knows, by the base URL it registered with.
-  shards=$(curl -s "$BASE/internal/v1/shards" | grep -o '"address":"[^"]*"' | cut -d'"' -f4)
+  shards=$(curl -s "$INTERNAL/internal/v1/shards" | grep -o '"address":"[^"]*"' | cut -d'"' -f4)
   [ -n "$shards" ] || { echo "FAIL no shards registered"; exit 1; }
   for addr in $shards; do
     check "shard $addr version" "$EXPECT_VERSION" "$(version_of "$addr")"

@@ -7,9 +7,10 @@ info:
     read, check and delete its items. Internal shard endpoints (/internal/v1/...) are
     not part of this contract.
 
-    Every request except /health needs an API key, `Authorization: Bearer <key>`, whose
+    Every request except /health, /health/live, /health/ready and /version needs an API key, `Authorization: Bearer <key>`, whose
     scopes allow it: read (GET, HEAD, table lists), write (PUT on items), delete (DELETE
-    on items), admin (creating tables) (ADR-0027). Every answer carries `X-Request-ID`:
+    on items), admin (creating tables, /v1/admin/... changes) (ADR-0027), status (reading
+    /v1/admin/cluster and the migration, nothing else; admin includes it) (ADR-0034). Every answer carries `X-Request-ID`:
     the client's own, or one the coordinator made; it names the request in the logs.
 
     Versions (ADR-0028): every write is stamped by the shard's leader with a hybrid
@@ -43,6 +44,56 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Health" }
+
+  /health/live:
+    get:
+      summary: Whether the process runs (liveness); checks nothing else
+      operationId: healthLive
+      security: []
+      responses:
+        "200":
+          description: The process runs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: { type: string, enum: [ok] }
+
+  /health/ready:
+    get:
+      summary: Whether the node can serve its role (readiness)
+      description: >-
+        Coordinator: the expected shards have registered, each has a confirmed leader and
+        a quorum (2 of 3) of live replicas. Replica: its log is replayed and it knows its
+        leader and epoch. While a node replays its log at start it answers 503 with
+        reason "replaying".
+      operationId: healthReady
+      security: []
+      responses:
+        "200":
+          description: Ready
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Readiness" }
+        "503":
+          description: Not ready; same body, with status "unavailable", ready false and a reason
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Readiness" }
+
+  /version:
+    get:
+      summary: The build compiled into the running binary
+      operationId: version
+      security: []
+      responses:
+        "200":
+          description: Build information
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Version" }
 
   /v1/tables:
     post:
@@ -104,6 +155,179 @@ paths:
   # Tables with a sort key: the item is addressed by partition key + sort key.
   /v1/tables/{table}/items/{pk}/{sk}:
     $ref: "#/components/pathItems/ItemByFullKey"
+
+  /v1/admin/cluster:
+    get:
+      summary: Every replica set with its state, leader and replicas; the ring; the migration
+      operationId: clusterState
+      security: [{ ApiKey: [] }]
+      responses:
+        "200":
+          description: Cluster state (needs the status or admin scope)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ClusterState" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+
+  /v1/admin/migrations:
+    post:
+      summary: Start a ring change - a pending set joins, or a set added later leaves
+      description: >-
+        ADR-0033. Only the keys whose owner changes move; each old owner keeps serving them
+        until its cutover. One migration at a time. triggerRate (requests per second) is set
+        by the autoscaler, for its scale-in rule (ADR-0032). Needs the admin scope.
+      operationId: startMigration
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                add: { type: string, description: A pending set, e.g. shard-3 }
+                remove: { type: string, description: A set on the ring that isn't a base set }
+                triggerRate: { type: number, minimum: 0 }
+      responses:
+        "201":
+          description: Started
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Migration" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: No such set
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: >-
+            Another migration or a leader transfer runs (one hold at a time, ADR-0036), or the
+            set can't join or leave now (not pending, no
+            confirmed leader or quorum, a base set, not active)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /v1/admin/migrations/current:
+    get:
+      summary: The running migration, or the last one
+      operationId: currentMigration
+      responses:
+        "200":
+          description: The migration (needs the status or admin scope)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Migration" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: No migration has run
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+    delete:
+      summary: Abort the running migration (only before any source has cut over)
+      operationId: abortMigration
+      responses:
+        "200":
+          description: Aborted; the old ring stays (needs the admin scope)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Migration" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: No migration is running
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: A source has cut over; the migration can only finish
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /v1/admin/shards/{id}/leader:
+    post:
+      summary: Move a shard's leadership to a live follower (planned leader transfer)
+      description: >-
+        ADR-0036. Holds the shard's writes (at most 2 s), has the leader step down once the
+        target holds every write it accepted, raises the epoch with the target as leader and
+        tells every replica at once. Writes that arrive meanwhile wait and then go to the new
+        leader. If the target can't catch up in time the transfer is abandoned and the old
+        leader keeps leading (409). Needs the admin scope.
+      operationId: transferLeader
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, example: shard-1 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to]
+              additionalProperties: false
+              properties:
+                to: { type: string, description: The follower that will lead, e.g. 1a }
+      responses:
+        "200":
+          description: Transferred
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [shard, leader, epoch]
+                properties:
+                  shard: { type: string }
+                  leader: { type: string }
+                  epoch: { type: integer }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: No such shard or replica
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: >-
+            Not possible now (target already leads, isn't live, the leader isn't live, another
+            transfer or a migration runs: one hold at a time, ADR-0036) or abandoned (the target didn't catch up); the old leader still leads
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
+  /v1/admin/shards/{id}:
+    delete:
+      summary: Forget a pending or retired replica set
+      description: >-
+        ADR-0040 (was DELETE /internal/v1/shards/{id}, without a key). Only a set that holds
+        no keys anyone reads can be forgotten: a pending one (registered, never on the ring)
+        or a retired one (its keys moved away by a removal migration). A set on the ring
+        answers 409: it leaves through a migration, which moves its keys first; a base set
+        never leaves. Not permanent: if its replicas are still running, their next heartbeat
+        registers it again as pending, so stop them first. Needs the admin scope.
+      operationId: forgetShard
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string }, example: shard-3 }
+      responses:
+        "204": { description: Forgotten }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404":
+          description: No such set
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "409":
+          description: The set is on the ring or is a base set
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
 components:
   parameters:
@@ -404,9 +628,77 @@ components:
         keys:
           type: integer
           description: Shard only. Keys the shard holds
+        logBytes:
+          type: integer
+          description: Shard only (M5). Size of the replica's log on disk
         version:
           type: string
           description: Commit SHA the running binary was built from ("dev" for local builds)
+    ClusterState:
+      type: object
+      required: [sets, ring, migration]
+      properties:
+        sets:
+          type: array
+          items:
+            type: object
+            description: A replica set, as in GET /internal/v1/shards (internal-openapi.yaml ShardStatus)
+            additionalProperties: true
+        ring: { type: array, items: { type: string } }
+        migration:
+          oneOf: [{ $ref: "#/components/schemas/Migration" }, { type: "null" }]
+    Migration:
+      type: object
+      required: [id, kind, shard, before, after, vnodes, phase, sources, started, requestedBy]
+      properties:
+        id: { type: string, examples: [add-shard-3-1764331200] }
+        kind: { type: string, enum: [add, remove] }
+        shard: { type: string }
+        before: { type: array, items: { type: string } }
+        after: { type: array, items: { type: string } }
+        vnodes: { type: integer }
+        phase: { type: string, enum: [copying, cutover, purging, done, aborted] }
+        sources:
+          type: object
+          description: Per source set, how far it is
+          additionalProperties:
+            type: object
+            properties:
+              commitPoint: { type: integer }
+              copied: { type: integer }
+              left: { type: integer }
+              tailLSN: { type: integer }
+              cutOver: { type: boolean }
+              purged: { type: boolean }
+        started: { type: string, format: date-time }
+        finished: { type: string, format: date-time }
+        requestedBy: { type: string }
+        triggerRate: { type: number }
+        reason: { type: string }
+    Readiness:
+      type: object
+      required: [status, role, ready]
+      properties:
+        status: { type: string, enum: [ok, unavailable] }
+        role: { type: string, enum: [coordinator, shard] }
+        ready: { type: boolean }
+        reason:
+          type: string
+          description: Why the node isn't ready (absent when ready)
+    Version:
+      type: object
+      required: [version, buildTime, goVersion, role]
+      properties:
+        version:
+          type: string
+          description: Commit SHA the binary was built from ("dev" for local builds)
+        buildTime:
+          type: string
+          description: When the release was built, RFC 3339 UTC ("" for local builds)
+        goVersion: { type: string }
+        role: { type: string, enum: [coordinator, shard] }
+        shard: { type: string, description: Replicas only }
+        replica: { type: string, description: Replicas only }
     Error:
       type: object
       required: [error]

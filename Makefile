@@ -23,7 +23,7 @@ APP_STACK       := velmakina-kv-app
 VERSION  ?= $(shell git rev-parse --short=12 HEAD)
 CFNLINT  := $(if $(wildcard .venv/bin/cfn-lint),.venv/bin/cfn-lint,cfn-lint)
 
-.PHONY: help whoami lint diff up down drift verify rebuild test keys local-up local-down rebuild-replica smoke \
+.PHONY: help whoami lint diff up down drift verify rebuild test keys local-up local-down local-seed local-join local-leave autoscale autoscale-local alertmanager ops-key ops-image ops-agent ops-approve ops-eval bench-profile rebuild-replica smoke \
         up-artifacts release up-app down-app app-url smoke-aws smoke-replica bench-aws secrets rotate-keys monitoring-images monitoring-check grafana prometheus
 
 help:            ## list targets
@@ -115,8 +115,8 @@ rebuild:         ## timed teardown + rebuild (for docs/m1/recreate-log.md)
 
 # --- The Go app, locally (M2, M3) ----------------------------------------------------------
 
-test:            ## go vet + all Go tests (incl. contract test and ring distribution)
-	go vet ./... && go test ./...
+test:            ## go vet + all Go tests (incl. contract test, ring distribution, the ops agent's loop)
+	go vet ./... && go test ./... && cd cmd/kvops && go vet ./... && go test ./...
 
 keys:            ## make local API keys in secrets/ (git-ignored), unless they exist (ADR-0027)
 	@scripts/new-api-keys.sh secrets
@@ -127,7 +127,16 @@ local-up: keys   ## build the image and start coordinator + 2 shards x 3 replica
 	docker compose up --build -d
 
 local-down:      ## stop the local cluster (add -v to docker compose down to wipe data)
-	docker compose down
+	docker compose --profile shard3 down
+
+local-seed:      ## put N items into the local cluster's table users (N=20000)
+	KV_API_KEY=$$(cat secrets/ops.key) scripts/local-seed.sh $(or $(N),20000)
+
+local-join:      ## M5: start shard-3 and migrate its keys in, with a write verifier (ADR-0033)
+	KV_API_KEY=$$(cat secrets/ops.key) scripts/local-migrate.sh join
+
+local-leave:     ## M5: migrate shard-3's keys out, stop it and forget it
+	KV_API_KEY=$$(cat secrets/ops.key) scripts/local-migrate.sh leave
 
 # A replica whose log is damaged in the middle refuses to start (ADR-0018). Rebuild it:
 # remove its container and volume, start it empty, and it pulls the leader's whole log
@@ -160,7 +169,7 @@ release:         ## build + upload the image of the current commit (VERSION=<sha
 	[ -n "$(BUCKET)" ] || { echo "no artifacts bucket: run make up-artifacts"; exit 1; }; \
 	if $(AWS) s3 ls s3://$(BUCKET)/releases/$(VERSION)/kvnode.tar.gz >/dev/null 2>&1; then \
 	  echo "release $(VERSION) already in S3, nothing to build"; exit 0; fi; \
-	docker build --platform linux/amd64 --build-arg VERSION=$(VERSION) -t capstone-kv:$(VERSION) .; \
+	docker build --platform linux/amd64 --build-arg VERSION=$(VERSION) --build-arg BUILD_TIME=$$(date -u +%Y-%m-%dT%H:%M:%SZ) -t capstone-kv:$(VERSION) .; \
 	docker save capstone-kv:$(VERSION) | gzip | $(AWS) s3 cp - s3://$(BUCKET)/releases/$(VERSION)/kvnode.tar.gz; \
 	$(AWS) s3 cp scripts/node-boot.sh s3://$(BUCKET)/releases/$(VERSION)/node-boot.sh; \
 	$(AWS) s3 cp scripts/smoke.sh s3://$(BUCKET)/releases/$(VERSION)/smoke.sh; \
@@ -181,6 +190,11 @@ AMI_PARAMETER := /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-
 
 up-app:          ## deploy the app stack running VERSION (BENCH=true adds the client)
 	@set -euo pipefail; \
+	scaled=$$($(AWS) autoscaling describe-auto-scaling-groups --auto-scaling-group-names \
+	  $(APP_STACK)-shard-3a $(APP_STACK)-shard-3b $(APP_STACK)-shard-3c \
+	  --query 'sum(AutoScalingGroups[].length(Instances))' --output text 2>/dev/null || echo 0); \
+	if [ "$$scaled" != 0 ] && [ "$$scaled" != None ] && [ "$(SCALED_OK)" != yes ]; then \
+	  echo "shard-3 has $$scaled instance(s): remove it first (make autoscale scales in; ADR-0035), or SCALED_OK=yes"; exit 1; fi; \
 	$(AWS) s3 ls s3://$(BUCKET)/releases/$(VERSION)/kvnode.tar.gz >/dev/null || \
 	  { echo "release $(VERSION) not in S3: run make release"; exit 1; }; \
 	status=$$($(CFN) describe-stacks --stack-name $(APP_STACK) --query 'Stacks[0].StackStatus' --output text 2>/dev/null || echo NONE); \
@@ -316,6 +330,79 @@ prometheus:      ## Prometheus of the AWS monitor on http://localhost:9090 (SSM 
 	@id=$$($(CFN) describe-stacks --stack-name $(APP_STACK) --query "Stacks[0].Outputs[?OutputKey=='MonitorInstanceId'].OutputValue" --output text); \
 	$(AWS) ssm start-session --target $$id --document-name AWS-StartPortForwardingSession --parameters portNumber=9090,localPortNumber=9090
 
+alertmanager:    ## Alertmanager of the AWS monitor on http://localhost:9093 (SSM port forwarding)
+	@id=$$($(CFN) describe-stacks --stack-name $(APP_STACK) --query "Stacks[0].Outputs[?OutputKey=='MonitorInstanceId'].OutputValue" --output text); \
+	$(AWS) ssm start-session --target $$id --document-name AWS-StartPortForwardingSession --parameters portNumber=9093,localPortNumber=9093
+
+# autoscale (M5, ADR-0032/0035): the scaling executor, run by the author with the lab
+# credentials, while `make prometheus` and `make alertmanager` forward the monitor in two
+# other terminals. The admin key goes from Secrets Manager into the environment only.
+# DRY_RUN=yes prints what it would do.
+autoscale:       ## M5: run the scaling executor against the AWS stack (author's terminal)
+	@set -euo pipefail; \
+	url=$$($(CFN) describe-stacks --stack-name $(APP_STACK) --query "Stacks[0].Outputs[?OutputKey=='CoordinatorUrl'].OutputValue" --output text); \
+	groups=$$($(CFN) describe-stacks --stack-name $(APP_STACK) --query "Stacks[0].Outputs[?OutputKey=='ShardSetGroups'].OutputValue" --output text); \
+	export KV_API_KEY=$$($(AWS) secretsmanager get-secret-value --secret-id velmakina-kv/ops-key --query SecretString --output text); \
+	export AWS_PROFILE=$(PROFILE) AWS_REGION=$(REGION); \
+	mkdir -p ops; go run ./cmd/kvscale --coordinator $$url --capacity aws --groups $$groups --ops-dir ops \
+	  $(if $(filter no,$(AUTOSCALE)),--autoscale=false,) $(if $(filter yes,$(DRY_RUN)),--dry-run,) | tee -a ops/kvscale.log
+
+autoscale-local: ## M5: run the scaling executor against the local cluster (Compose shard-3)
+	mkdir -p ops; KV_API_KEY=$$(cat secrets/ops.key) go run ./cmd/kvscale --coordinator http://localhost:8080 --capacity compose --ops-dir ops \
+	  $(if $(filter no,$(AUTOSCALE)),--autoscale=false,) $(if $(filter yes,$(DRY_RUN)),--dry-run,) | tee -a ops/kvscale.log
+
+# The ops agent (M5, ADR-0034). ops-key adds a key with only the status scope to
+# secrets/api-keys.json (in AWS then: make secrets && make rotate-keys). ops-agent runs one
+# agent run in its container, which gets no AWS credentials, no admin key and no approvals
+# directory; ops-approve is the gate, on the host; ops-eval runs the evaluation set (calls
+# the model). COORD defaults to the local cluster; in AWS give the coordinator URL
+# (make app-url) and run make prometheus / make alertmanager in other terminals.
+# PROVIDER (ADR-0041): gemini (default, free tier, key in secrets/gemini.key) or anthropic
+# (secrets/anthropic.key); an exported GEMINI_API_KEY / ANTHROPIC_API_KEY wins over the
+# file. Only that one model key enters the container; MODEL overrides the default model.
+COORD ?= http://localhost:8080
+PROVIDER ?= gemini
+OPS_KEY_ENV = $(if $(filter anthropic,$(PROVIDER)),ANTHROPIC_API_KEY,GEMINI_API_KEY)
+OPS_KEY_FILE = secrets/$(if $(filter anthropic,$(PROVIDER)),anthropic,gemini).key
+# Sets the model key from the environment or the file, without printing it.
+OPS_MODEL_KEY = k=$${$(OPS_KEY_ENV):-$$(cat $(OPS_KEY_FILE) 2>/dev/null)}; \
+	  test -n "$$k" || { echo "put the $(PROVIDER) key in $(OPS_KEY_FILE)"; exit 1; }; export $(OPS_KEY_ENV)="$$k"
+OPS_MODEL_ARGS = --provider $(PROVIDER) $(if $(MODEL),--model $(MODEL),)
+ops-key:         ## M5: add the ops agent's status-scoped key to secrets/ (if missing)
+	@test -s secrets/ops-agent.key && echo "secrets/ops-agent.key exists" || { \
+	  umask 077; v=$$(openssl rand -hex 32); printf '%s' "$$v" > secrets/ops-agent.key; \
+	  h=$$(printf '%s' "$$v" | openssl dgst -sha256 -r | cut -d' ' -f1); \
+	  jq --arg h "$$h" '. + [{"name":"ops-agent","sha256":$$h,"scopes":["status"]}]' secrets/api-keys.json > secrets/api-keys.json.new; \
+	  mv secrets/api-keys.json.new secrets/api-keys.json; chmod 644 secrets/api-keys.json; \
+	  echo "added key ops-agent (status scope); the local coordinator reloads it within 5 s"; }
+
+ops-image:
+	docker build -f cmd/kvops/Dockerfile -t kvops:local .
+
+ops-agent: ops-image ## M5: one ops-agent run in its container ([PROVIDER=gemini|anthropic] [MODEL=...])
+	@mkdir -p ops/proposals ops/runs; touch ops/kvscale.log
+	@$(OPS_MODEL_KEY); docker run --rm --add-host=host.docker.internal:host-gateway \
+	  -e $(OPS_KEY_ENV) -e KV_STATUS_KEY=$$(cat secrets/ops-agent.key) \
+	  -v "$(CURDIR)/ops/proposals:/ops/proposals" -v "$(CURDIR)/ops/runs:/ops/runs" \
+	  -v "$(CURDIR)/ops/kvscale.log:/ops/kvscale.log:ro" \
+	  kvops:local run $(OPS_MODEL_ARGS) --store /ops --executor-log /ops/kvscale.log \
+	  --prometheus http://host.docker.internal:9090 --alertmanager http://host.docker.internal:9093 \
+	  --coordinator $(subst localhost,host.docker.internal,$(COORD))
+
+ops-approve:     ## M5: the approval gate for one proposal (ID=p-...), on the host
+	@test -n "$(ID)" || { echo "ID=<proposal id>"; exit 1; }
+	cd cmd/kvops && KV_STATUS_KEY=$$(cat ../../secrets/ops-agent.key) go run . approve --store ../../ops \
+	  --coordinator $(COORD) --executor-log ../../ops/kvscale.log $(ID)
+
+ops-eval: ops-image ## M5: the ops agent's evaluation set ([PROVIDER=gemini|anthropic] [MODEL=...]; calls the model)
+	@$(OPS_MODEL_KEY); docker run --rm -e $(OPS_KEY_ENV) kvops:local eval $(OPS_MODEL_ARGS) --eval-dir /testdata/eval
+
+ops-models: ops-image ## M5: the Gemini models the key can use (ADR-0041; lists, generates nothing)
+	@$(MAKE) -s _ops-models PROVIDER=gemini
+
+_ops-models:
+	@$(OPS_MODEL_KEY); docker run --rm -e GEMINI_API_KEY kvops:local models
+
 # grafana-check: Grafana's data sources, each checked the way its plugin supports (the
 # Alertmanager one has no server-side health check), and the dashboard's panels. Locally
 # after `make local-up`; in AWS while `make grafana` runs in another terminal.
@@ -335,6 +422,11 @@ RUNS ?= 3
 WORKLOADS ?= a b # M3 variants: WORKLOADS=a LABEL=w1 (or LABEL=follower-down)
 LABEL ?=
 
+# The script bench-aws runs on the client and its arguments after <bucket> <version> <url>;
+# bench-profile swaps in the M5 load profiles.
+BENCH_SCRIPT ?= bench.sh
+BENCH_ARGS ?= $(RUNS) '$(strip $(WORKLOADS))'
+BENCH_DESC ?= workloads: $(strip $(WORKLOADS)), runs per workload: $(RUNS)
 bench-aws:       ## YCSB A and B on the client in AWS (app stack up with BENCH=true)
 	@set -euo pipefail; \
 	out() { $(CFN) describe-stacks --stack-name $(APP_STACK) --query "Stacks[0].Outputs[?OutputKey=='$$1'].OutputValue" --output text; }; \
@@ -343,14 +435,14 @@ bench-aws:       ## YCSB A and B on the client in AWS (app stack up with BENCH=t
 	(cd bench && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o ../.kvbench-linux .); \
 	$(AWS) s3 cp .kvbench-linux s3://$(BUCKET)/bench/$(VERSION)/kvbench --quiet; \
 	$(AWS) s3 cp --recursive bench/workloads s3://$(BUCKET)/bench/$(VERSION)/workloads --quiet; \
-	$(AWS) s3 cp scripts/bench.sh s3://$(BUCKET)/bench/$(VERSION)/bench.sh --quiet; \
-	echo "client $$client -> $$url, $(RUNS) runs per workload: waiting for the SSM agent"; \
+	$(AWS) s3 cp scripts/$(BENCH_SCRIPT) s3://$(BUCKET)/bench/$(VERSION)/$(BENCH_SCRIPT) --quiet; \
+	echo "client $$client -> $$url, $(BENCH_DESC): waiting for the SSM agent"; \
 	for i in $$(seq 30); do \
 	  [ "$$($(AWS) ssm describe-instance-information --filters Key=InstanceIds,Values=$$client --query 'InstanceInformationList[0].PingStatus' --output text)" = Online ] && break; \
 	  sleep 10; done; \
 	cmd=$$($(AWS) ssm send-command --instance-ids $$client --document-name AWS-RunShellScript \
 	  --comment "capstone-kv benchmark $(VERSION)" --timeout-seconds 600 \
-	  --parameters "executionTimeout=[\"7200\"],commands=[\"aws s3 cp s3://$(BUCKET)/bench/$(VERSION)/bench.sh /tmp/bench.sh --region $(REGION)\",\"bash /tmp/bench.sh $(BUCKET) $(VERSION) $$url $(RUNS) '$(strip $(WORKLOADS))'\"]" \
+	  --parameters "executionTimeout=[\"7200\"],commands=[\"aws s3 cp s3://$(BUCKET)/bench/$(VERSION)/$(BENCH_SCRIPT) /tmp/$(BENCH_SCRIPT) --region $(REGION)\",\"bash /tmp/$(BENCH_SCRIPT) $(BUCKET) $(VERSION) $$url $(BENCH_ARGS)\"]" \
 	  --query Command.CommandId --output text); \
 	echo "SSM command $$cmd started $$(date -u +%T) UTC; polling every 30 s"; \
 	errs=0; \
@@ -361,12 +453,21 @@ bench-aws:       ## YCSB A and B on the client in AWS (app stack up with BENCH=t
 	  case $$status in Pending|InProgress|Delayed) sleep 30;; *) break;; esac; \
 	done; \
 	result=bench-results/$(VERSION)/$$(date -u +%Y%m%dT%H%M%SZ)$(if $(LABEL),-$(LABEL)).txt; mkdir -p bench-results/$(VERSION); \
-	{ echo "release $(VERSION), client $$client -> $$url, workloads: $(strip $(WORKLOADS)), runs per workload: $(RUNS), label: $(or $(LABEL),-), SSM status: $$status"; \
+	{ echo "release $(VERSION), client $$client -> $$url, $(BENCH_DESC), label: $(or $(LABEL),-), SSM status: $$status"; \
 	  $(AWS) ssm get-command-invocation --command-id $$cmd --instance-id $$client --query StandardOutputContent --output text; } > $$result; \
 	cat $$result; \
 	$(AWS) s3 cp $$result s3://$(BUCKET)/$$result --quiet; \
 	echo "saved to $$result and s3://$(BUCKET)/$$result"; \
 	[ "$$status" = Success ]
+
+# M5 load profiles (spec load-testing): YCSB A throttled to a target rate, 96 threads.
+# LOAD=calibrate|gradual|spike|sustained (not PROFILE: that is the AWS CLI profile), LOW = the M4 rate, HIGH >= 2x the rate at which
+# calibration crossed a threshold (ops/s). Run make autoscale in another terminal (except for
+# calibrate: AUTOSCALE=no). Results like bench-aws's, labelled with the profile.
+bench-profile:   ## M5: a load profile on the AWS client (LOAD= LOW= HIGH= [THREADS=96] [KEEP_DATA=yes])
+	@test -n "$(LOAD)" -a -n "$(LOW)" -a -n "$(HIGH)" || { echo "LOAD=calibrate|gradual|spike|sustained LOW=<ops/s> HIGH=<ops/s>"; exit 1; }
+	$(MAKE) bench-aws BENCH_SCRIPT=m5-bench.sh BENCH_ARGS="$(LOAD) $(LOW) $(HIGH) $(or $(THREADS),96) $(if $(filter yes,$(KEEP_DATA)),keep,load)" \
+	  BENCH_DESC="profile $(LOAD), $(LOW)-$(HIGH) ops/s, $(or $(THREADS),96) threads" LABEL=$(LOAD)
 
 app-url:         ## print the coordinator URL of the running app stack
 	@$(CFN) describe-stacks --stack-name $(APP_STACK) \

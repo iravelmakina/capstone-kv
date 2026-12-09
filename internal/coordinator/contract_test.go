@@ -30,11 +30,33 @@ func TestContract(t *testing.T) {
 		call(t, "POST", c.coord.URL+"/v1/tables", `{"name":"orders","partitionKey":"customerId","sortKey":"orderId"}`)
 	}
 	r, n := ready.coord.URL, notReady.coord.URL
+	for _, id := range []string{"3a", "3b", "3c"} { // a pending set for the migration steps
+		ready.startNode(t, "shard-3", id)
+	}
+	ready.beat(t, "3a", "3b", "3c")
 
 	type step struct{ op, method, url, body string }
 	steps := []step{
 		{"health", "GET", r + "/health", ""},
 		{"health", "GET", n + "/health", ""}, // 503 until the shards have registered
+		{"healthLive", "GET", n + "/health/live", ""},
+		{"healthReady", "GET", r + "/health/ready", ""},
+		{"healthReady", "GET", n + "/health/ready", ""}, // 503 with a reason
+		{"version", "GET", r + "/version", ""},
+		{"transferLeader", "POST", r + "/v1/admin/shards/shard-1/leader", `{"to":"9z"}`}, // 404
+		{"transferLeader", "POST", r + "/v1/admin/shards/shard-1/leader", `{"x":1}`},     // 400
+		{"transferLeader", "POST", r + "/v1/admin/shards/shard-1/leader", `{"to":"1b"}`}, // 200 or 409
+		{"clusterState", "GET", r + "/v1/admin/cluster", ""},
+		{"currentMigration", "GET", r + "/v1/admin/migrations/current", ""},         // 404: none yet
+		{"abortMigration", "DELETE", r + "/v1/admin/migrations/current", ""},        // 404: none running
+		{"startMigration", "POST", r + "/v1/admin/migrations", `{"add":"shard-9"}`}, // 404
+		{"startMigration", "POST", r + "/v1/admin/migrations", `{"add":"shard-1"}`}, // 409: active
+		{"startMigration", "POST", r + "/v1/admin/migrations", `{}`},                // 400
+		{"startMigration", "POST", r + "/v1/admin/migrations", `{"add":"shard-3"}`}, // 201 (shard-3 pending)
+		{"currentMigration", "GET", r + "/v1/admin/migrations/current", ""},         // 200
+		{"abortMigration", "DELETE", r + "/v1/admin/migrations/current", ""},        // 200
+		{"forgetShard", "DELETE", r + "/v1/admin/shards/shard-9", ""},               // 404
+		{"forgetShard", "DELETE", r + "/v1/admin/shards/shard-2", ""},               // 409: a base set
 		{"createTable", "POST", r + "/v1/tables", `{"name":"logs","partitionKey":"day"}`},
 		{"createTable", "POST", r + "/v1/tables", `{"name":"logs","partitionKey":"day"}`}, // 409
 		{"createTable", "POST", r + "/v1/tables", `{"name":""}`},                          // 400
@@ -91,8 +113,8 @@ func TestContract(t *testing.T) {
 			t.Errorf("%s %s -> %d, not documented for %s (documented: %v)", s.method, s.url, code, s.op, keys(codes))
 		}
 		// Error bodies follow the Error schema; HEAD has no body, and a 503 from /health
-		// is a Health body (documented that way).
-		if code >= 400 && s.method != "HEAD" && s.op != "health" {
+		// or /health/ready is a Health or Readiness body (documented that way).
+		if code >= 400 && s.method != "HEAD" && s.op != "health" && s.op != "healthReady" {
 			var e struct {
 				Error string `json:"error"`
 			}
@@ -109,13 +131,25 @@ func TestContract(t *testing.T) {
 	send("POST", k+"/v1/tables", `{"name":"users","partitionKey":"userId"}`, "ops-key")
 	send("PUT", k+"/v1/tables/users/items/u1", `{"a":1}`, "ops-key")
 	for _, s := range []struct{ op, method, url, body, key string }{
-		{"listTables", "GET", k + "/v1/tables", "", ""},                                         // 401
-		{"createTable", "POST", k + "/v1/tables", `{"name":"x","partitionKey":"y"}`, "mcp-key"}, // 403
-		{"getTable", "GET", k + "/v1/tables/users", "", "nope"},                                 // 401
-		{"getItem", "GET", k + "/v1/tables/users/items/u1", "", ""},                             // 401
-		{"itemExists", "HEAD", k + "/v1/tables/users/items/u1", "", ""},                         // 401
-		{"deleteItem", "DELETE", k + "/v1/tables/users/items/u1", "", "mcp-key"},                // 403
-		{"putItem", "PUT", k + "/v1/tables/users/items/u1", `{"a":2}`, ""},                      // 401
+		{"listTables", "GET", k + "/v1/tables", "", ""},                                             // 401
+		{"createTable", "POST", k + "/v1/tables", `{"name":"x","partitionKey":"y"}`, "mcp-key"},     // 403
+		{"getTable", "GET", k + "/v1/tables/users", "", "nope"},                                     // 401
+		{"getItem", "GET", k + "/v1/tables/users/items/u1", "", ""},                                 // 401
+		{"itemExists", "HEAD", k + "/v1/tables/users/items/u1", "", ""},                             // 401
+		{"deleteItem", "DELETE", k + "/v1/tables/users/items/u1", "", "mcp-key"},                    // 403
+		{"putItem", "PUT", k + "/v1/tables/users/items/u1", `{"a":2}`, ""},                          // 401
+		{"transferLeader", "POST", k + "/v1/admin/shards/shard-1/leader", `{"to":"1b"}`, ""},        // 401
+		{"transferLeader", "POST", k + "/v1/admin/shards/shard-1/leader", `{"to":"1b"}`, "mcp-key"}, // 403
+		{"clusterState", "GET", k + "/v1/admin/cluster", "", ""},                                    // 401
+		{"clusterState", "GET", k + "/v1/admin/cluster", "", "mcp-key"},                             // 403
+		{"startMigration", "POST", k + "/v1/admin/migrations", `{"add":"shard-3"}`, ""},             // 401
+		{"startMigration", "POST", k + "/v1/admin/migrations", `{"add":"shard-3"}`, "mcp-key"},      // 403
+		{"currentMigration", "GET", k + "/v1/admin/migrations/current", "", ""},                     // 401
+		{"currentMigration", "GET", k + "/v1/admin/migrations/current", "", "mcp-key"},              // 403
+		{"abortMigration", "DELETE", k + "/v1/admin/migrations/current", "", ""},                    // 401
+		{"abortMigration", "DELETE", k + "/v1/admin/migrations/current", "", "status-key"},          // 403
+		{"forgetShard", "DELETE", k + "/v1/admin/shards/shard-3", "", ""},                           // 401
+		{"forgetShard", "DELETE", k + "/v1/admin/shards/shard-3", "", "status-key"},                 // 403
 	} {
 		code, _ := send(s.method, s.url, s.body, s.key)
 		if !documented[s.op][code] {
@@ -200,8 +234,16 @@ func TestInternalContract(t *testing.T) {
 	documented := loadOperations(t, "../../api/internal-openapi.yaml")
 	c := newCluster(t, 2, true)
 	leader := c.leaderOf(t, "shard-1")
-	co, sh := c.coord.URL, leader.srv.URL
-	follower := c.nodes[c.others(leader.id)[0]].srv.URL
+	co, sh := c.inner.URL, leader.srv.URL // the coordinator's internal port (ADR-0040)
+	// A follower of the same shard: others() lists every replica of the cluster in map
+	// order, so its first entry was sometimes shard-2's leader, which answered 200.
+	var follower string
+	for _, id := range c.others(leader.id) {
+		if c.nodes[id].shard == leader.shard {
+			follower = c.nodes[id].srv.URL
+			break
+		}
+	}
 	key := sh + shard.KeyPath(shard.StorageKey("users", "u1", ""))
 	missing := sh + shard.KeyPath(shard.StorageKey("users", "nope", ""))
 	badKey := sh + "/internal/v1/kv/not*base64"
@@ -232,9 +274,6 @@ func TestInternalContract(t *testing.T) {
 		{"shardLog", "GET", sh + "/internal/v1/log?replica=x&lsn=nope", "", true},                           // 400
 		{"shardLog", "GET", follower + "/internal/v1/log?replica=x&epoch=0&lsn=0&hash=0&max=10", "", true},  // 409
 		{"shardPut", "PUT", follower + shard.KeyPath(shard.StorageKey("users", "u2", "")), `{"a":1}`, true}, // 409
-
-		{"removeShard", "DELETE", co + "/internal/v1/shards/shard-2", "", false},
-		{"removeShard", "DELETE", co + "/internal/v1/shards/shard-2", "", true}, // 404
 	}
 
 	exercised := map[string]bool{}

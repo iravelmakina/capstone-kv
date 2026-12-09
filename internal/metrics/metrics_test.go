@@ -2,9 +2,12 @@ package metrics
 
 import (
 	"bytes"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func scrape(r *Registry) string {
@@ -61,6 +64,11 @@ func TestSLOBoundsAreBucketEdges(t *testing.T) {
 	}
 	if !has[0.015] || !has[0.06] {
 		t.Fatalf("buckets %v must include the SLO thresholds 0.015 and 0.06 (ADR-0026)", LatencyBuckets)
+	}
+	for _, edge := range []float64{0.008, 0.012, 0.04, 0.05} {
+		if !has[edge] {
+			t.Fatalf("buckets %v must include the scaling threshold %g (ADR-0032)", LatencyBuckets, edge)
+		}
 	}
 	for i := 1; i < len(LatencyBuckets); i++ {
 		if LatencyBuckets[i] <= LatencyBuckets[i-1] {
@@ -166,9 +174,42 @@ func TestRuntimeMetrics(t *testing.T) {
 	r := New()
 	r.AddRuntime()
 	got := scrape(r)
-	for _, want := range []string{"go_goroutines ", "go_heap_bytes ", "go_gc_cycles_total ", "# TYPE go_gc_pause_seconds histogram"} {
+	for _, want := range []string{"go_goroutines ", "go_heap_bytes ", "go_gc_cycles_total ", "# TYPE go_gc_pause_seconds histogram",
+		"# TYPE process_cpu_seconds_total counter", "go_gomaxprocs "} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q", want)
 		}
+	}
+}
+
+// ADR-0039: CPU time used, not available. One goroutine busy for about 200 ms adds about
+// its wall time, at least ~150 ms and at most 1.5× (GC and the race detector add a little);
+// a metric of available CPU time would grow by GOMAXPROCS × wall time and fail here on any
+// machine with 2 or more CPUs.
+func TestProcessCPUSeconds(t *testing.T) {
+	r := New()
+	r.AddRuntime()
+	value := func() float64 {
+		for _, line := range strings.Split(scrape(r), "\n") {
+			if strings.HasPrefix(line, "process_cpu_seconds_total ") {
+				v, err := strconv.ParseFloat(strings.TrimPrefix(line, "process_cpu_seconds_total "), 64)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return v
+			}
+		}
+		t.Fatal("no process_cpu_seconds_total")
+		return 0
+	}
+	before, start := value(), time.Now()
+	x := 0
+	for time.Since(start) < 200*time.Millisecond {
+		x++
+	}
+	_ = x
+	used, wall := value()-before, time.Since(start).Seconds()
+	if used < 0.15 || used > 1.5*wall+0.05 {
+		t.Fatalf("CPU used %.3f s over %.3f s of wall time (GOMAXPROCS %d)", used, wall, runtime.GOMAXPROCS(0))
 	}
 }

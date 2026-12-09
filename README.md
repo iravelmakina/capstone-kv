@@ -4,8 +4,9 @@ A small DynamoDB-like key-value store, built over five milestones for the KSE Cl
 Architectures course (2026/27), in the AWS Academy sandbox. Course brief:
 [`docs/course/capstone-brief.md`](docs/course/capstone-brief.md).
 
-**Current milestone: M4 — monitoring and handling failures.** Spec: OpenSpec change
-[`m4-monitoring`](openspec/changes/m4-monitoring/proposal.md), built on M3's
+**Current milestone: M5 — preparing for production** (autoscaling, rebalancing, the ops
+agent). Spec: OpenSpec change [`m5-production`](openspec/changes/m5-production/proposal.md),
+built on M4's [`m4-monitoring`](openspec/changes/m4-monitoring/proposal.md), M3's
 [`m3-replication`](openspec/changes/archive/2026-12-07-m3-replication/proposal.md) and M2's
 [`m2-sharding`](openspec/changes/archive/2026-12-07-m2-sharding/proposal.md) (each archived after its defense). M1 is
 archived in [`openspec/changes/archive/`](openspec/changes/archive/), its requirements are the
@@ -51,13 +52,15 @@ client ──HTTP──▶ coordinator ──▶ shard-1:  1a leader        1b  
 
 | Item | Where |
 | --- | --- |
+| M5 decisions | [ADR-0032](docs/adr/0032-scaling-metric-and-thresholds.md) scaling metric and thresholds, [0033](docs/adr/0033-rebalancing-algorithm.md) rebalancing algorithm, [0034](docs/adr/0034-ops-agent-autonomy.md) the ops agent's autonomy, [0035](docs/adr/0035-scaling-unit-and-execution.md) capacity for the extra set, [0036](docs/adr/0036-leader-placement.md) leader placement and planned transfer, [0037](docs/adr/0037-read-trigger-after-calibration.md) no read trigger after calibration, [0038](docs/adr/0038-shard-3-capacity-calls.md) shard-3's capacity calls, [0039](docs/adr/0039-coordinator-cpu-metric.md) the coordinator's CPU metric, [0040](docs/adr/0040-coordinator-internal-api.md) the coordinator's internal API, [0041](docs/adr/0041-ops-agent-model-gemini-free-tier.md) the ops agent's model on Gemini's free tier |
 | M4 decisions | [ADR-0025](docs/adr/0025-metrics-and-slis.md) metrics and SLIs, [0026](docs/adr/0026-slo-values.md) SLO values, [0027](docs/adr/0027-mcp-boundaries-and-auth.md) MCP boundaries and authorisation, [0028](docs/adr/0028-record-versions-and-lww.md) record versions and last-write-wins, [0029](docs/adr/0029-monitoring-stack-and-logs.md) monitoring stack and logs; after the AWS drills: [0030](docs/adr/0030-availability-slo-after-drills.md) availability SLO, [0031](docs/adr/0031-latency-histogram-buckets.md) latency histogram buckets |
 | M3 decisions | [ADR-0020](docs/adr/0020-replication-model-and-placement.md) replication model, placement and leader changes, [0021](docs/adr/0021-n-w-r-values.md) N / W / R, [0022](docs/adr/0022-log-structure-and-ordering.md) log structure and ordering, [0023](docs/adr/0023-replica-sync.md) replica sync and rejoin |
 | M2 decisions | [ADR-0009](docs/adr/0009-runtime-and-delivery.md) runtime and delivery, [0010](docs/adr/0010-api-protocol.md) API, [0011](docs/adr/0011-hash-and-virtual-nodes.md) hash and virtual nodes, [0012](docs/adr/0012-partition-key-strategy.md) partition key, [0013](docs/adr/0013-shard-storage-and-membership.md) storage and membership, [0014](docs/adr/0014-app-infrastructure.md) app infrastructure, [0015](docs/adr/0015-ci-cd-pipeline.md) CI/CD, [0016](docs/adr/0016-benchmark.md) benchmark; after the AI review: [0017](docs/adr/0017-pinned-ami.md) pinned AMI, [0018](docs/adr/0018-log-damage-and-failed-writes.md) damaged logs and failed writes |
-| Code | [`cmd/kvnode`](cmd/kvnode/main.go), [`internal/`](internal/) (`ring`, `store`, `shard` with [`replica.go`](internal/shard/replica.go), `coordinator` with [`membership.go`](internal/coordinator/membership.go), `metrics`, `auth`), [`cmd/kvmcp`](cmd/kvmcp/) (MCP server, its own module), [`bench/`](bench/) (go-ycsb binding) |
+| Code | [`cmd/kvnode`](cmd/kvnode/main.go), [`internal/`](internal/) (`ring`, `store`, `shard` with [`replica.go`](internal/shard/replica.go), `coordinator` with [`membership.go`](internal/coordinator/membership.go), `metrics`, `auth`), [`cmd/kvmcp`](cmd/kvmcp/) (MCP server, its own module), [`cmd/kvscale`](cmd/kvscale/main.go) and `internal/scale` (autoscaling executor), [`cmd/kvops`](cmd/kvops/) (ops agent, its own module) and `internal/ops`, [`bench/`](bench/) (go-ycsb binding) |
 | Monitoring | [`monitoring/`](monitoring/): Prometheus config, [alert rules](monitoring/rules.yml) and their tests, Alertmanager, probe, Loki, Alloy, [dashboard](monitoring/grafana/dashboards/capstone-kv.json); [runbook](docs/m4/runbook.md) |
 | Infrastructure | [`infra/network.yaml`](infra/network.yaml) (M1), [`infra/artifacts.yaml`](infra/artifacts.yaml), [`infra/app.yaml`](infra/app.yaml), [`Makefile`](Makefile) |
 | Pipeline | [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml), [`benchmark.yml`](.github/workflows/benchmark.yml); runs in [`docs/m2/pipeline.md`](docs/m2/pipeline.md) |
+| M5 evidence and prep | [rebalancing sizes](docs/m5/rebalancing.md), [local autoscaling run](docs/m5/autoscaling-local.md), [ops agent](docs/m5/ops-agent.md) (demo transcript), [its evaluation on Gemini](docs/m5/ops-eval-gemini.txt), [lab sessions 1–5](docs/m5/evidence/), [control questions](docs/m5/control-questions.md), [AI design review](docs/m5/ai-review.md), [notes for the code review](docs/m5/review-notes.md) |
 | M4 defense prep | [AI design review](docs/m4/ai-review.md) |
 | M3 evidence | [local failure tests](docs/m3/evidence/local-docker.txt), [AWS sessions](docs/m3/evidence/aws-deploy.txt), [benchmark vs M2](docs/m3/benchmark.md), [spend](docs/m3/cost.md) |
 | M3 defense prep | [control questions](docs/m3/control-questions.md), [AI design review](docs/m3/ai-review.md) |
@@ -114,8 +117,12 @@ Replication by hand (replica health on `127.0.0.1:8111-8113` for shard-1, `8121-
 shard-2):
 
 ```bash
-curl localhost:8080/internal/v1/shards     # leader, epoch, each replica's last (epoch, LSN)
+curl localhost:8090/internal/v1/shards     # leader, epoch, each replica's last (epoch, LSN): internal port (ADR-0040)
 curl 127.0.0.1:8112/health                 # one replica: role, epoch, last LSN, lag, commit wait
+curl 127.0.0.1:8112/health/ready           # M5: 200 once it knows its leader, else 503 + reason
+curl localhost:8080/version                # M5: commit, build time, Go version, role (any node)
+curl -X POST localhost:8080/v1/admin/shards/shard-1/leader -H "Authorization: Bearer $(cat secrets/ops.key)" \
+     -d '{"to":"1b"}'                      # M5: planned leader transfer (ADR-0036), admin key
 docker compose stop r1c                    # a follower down: puts and reads still work
 docker compose start r1c                   # it pulls what it missed
 make rebuild-replica R=1b                  # wipe a replica and resync it from the leader
@@ -140,7 +147,35 @@ curl -H "$A" -i      localhost:8080/v1/tables/users/items/u1      # ETag = the v
 curl -H "$A" -I      localhost:8080/v1/tables/users/items/u1      # EXISTS
 curl -H "$A" -X PUT  -H 'If-None-Match: *' localhost:8080/v1/tables/users/items/u1 -d '{}'   # 412: exists
 curl -H "$A" -X DELETE localhost:8080/v1/tables/users/items/u1
-curl         localhost:8080/internal/v1/shards            # ring membership (no key: internal)
+curl         localhost:8090/internal/v1/shards            # ring membership (no key: internal port 8090, ADR-0040)
+```
+
+Rebalancing (M5, ADR-0033): the third replica set `r3a`–`r3c` is a Compose profile that
+`make local-up` doesn't start. `local-join` starts it, waits until it serves, migrates its
+keys in and prints each set's keys and log size before and after, with a write verifier
+running throughout; `local-leave` moves them back out, stops and forgets it. Only shard-3 can
+leave: the two base sets are never removed (`409`).
+
+```bash
+make local-seed N=20000           # data to move
+make local-join                   # shard-3 joins: sizes before/after, verifier result
+make local-leave                  # shard-3 leaves
+curl -H "Authorization: Bearer $(cat secrets/ops.key)" localhost:8080/v1/admin/cluster   # sets, ring, migration
+```
+
+The ops agent (M5, ADR-0034) proposes, a person approves, kvscale executes. It calls a
+model: by default Gemini's free tier (`gemini-3.5-flash-lite`, key in the git-ignored
+`secrets/gemini.key`, ADR-0041), or Anthropic with `PROVIDER=anthropic` (billed). The free
+tier sometimes answers 503 "high demand": run it again. Steps and the demo transcript in
+[`docs/m5/ops-agent.md`](docs/m5/ops-agent.md).
+
+```bash
+make ops-key                      # a key with only the status scope, for the agent
+make autoscale-local AUTOSCALE=no # kvscale: executes approved proposals, scales nothing itself
+make ops-agent                    # one run in its container (no AWS credentials, no admin key)
+make ops-approve ID=p-...         # the gate, on the host: shows the proposal, asks for yes
+make ops-eval                     # the evaluation set's pass rate (6/6 on 2026-12-08)
+make ops-models                   # the Gemini models the key can use
 ```
 
 ## Deploy to AWS
@@ -169,6 +204,32 @@ http://localhost:3000 through SSM port forwarding (needs the AWS CLI's Session M
 plugin), and `make grafana-check` in another terminal checks it. `make rotate-keys` reloads
 changed keys without a restart.
 
+### Autoscaling (M5)
+
+The executor `cmd/kvscale` (ADR-0032, ADR-0035, ADR-0037, ADR-0038) adds the replica set
+shard-3 when a shard's write p99 is over 50 ms, confirmed by its leader's own latency, at
+>= 100 requests/s (reads don't scale: on reads the coordinator saturates first, reported as
+`CoordinatorBound`), and removes it when every shard has stayed below for 10
+minutes and the load has dropped under half of what it was at the scale-out. It never acts
+while a replica is down, a migration or a write hold runs, or within 10 minutes of the last
+change; it keeps 2-3 replica sets. Each step and each blocked decision is a JSON line on its
+output and a message in the alert chat.
+
+It runs **in your terminal, with your lab credentials**, for the length of a session:
+nothing in the sandbox can hold the credentials to change capacity, so with the laptop off
+there is no autoscaling (a production setup would give the executor its own role).
+
+```bash
+make prometheus      # terminal 1: the monitor's Prometheus on localhost:9090
+make alertmanager    # terminal 2: its Alertmanager on localhost:9093
+make autoscale       # terminal 3: the executor (DRY_RUN=yes prints what it would do)
+```
+
+Locally, `make local-up`, then `make autoscale-local` starts and stops the Compose services
+`r3a`–`r3c` instead of the Auto Scaling groups; `scripts/local-load.sh 64 600` gives it load.
+`make up-app` refuses to run while shard-3 has instances (a stack update must not cut a
+replica set off without moving its keys); scale in first, or `SCALED_OK=yes`.
+
 Rollback: run the **ci-cd** workflow by hand with an earlier release SHA, or
 `make up-app VERSION=<sha>` (then `make smoke-aws VERSION=<sha>`).
 
@@ -185,8 +246,12 @@ image, updates keep it. Upgrading replaces every instance and the replicas' data
 | Deployed app | `make smoke-aws`: the coordinator and all 6 replicas report the release that was meant to be deployed, then all four operations; `make smoke-replica`: the same with one follower of each shard stopped |
 | Replication and failures | `scripts/failure-tests.sh` on compose, output in [`docs/m3/evidence/local-docker.txt`](docs/m3/evidence/local-docker.txt); in AWS [`docs/m3/evidence/aws-deploy.txt`](docs/m3/evidence/aws-deploy.txt) (follower down, catch-up). Log records, hash chain, truncation: `go test ./internal/store/` |
 | M2 behaviour on failure | [`docs/m2/evidence/local-docker.txt`](docs/m2/evidence/local-docker.txt): shard restart replays its log; a stopped shard's keys answer 503, the rest keep working; coordinator restart waits for the shards (`/health` is 503 until then). Damaged logs and failed writes: `go test ./internal/store/` (ADR-0018) |
-| Performance | `make up-app BENCH=true && make bench-aws && make down-app`, or the **benchmark** workflow; variants: `make up-app BENCH=true W=1` then `make bench-aws WORKLOADS=a LABEL=w1` |
+| Performance | `make up-app BENCH=true && make bench-aws && make down-app`, or the **benchmark** workflow; variants: `make up-app BENCH=true W=1` then `make bench-aws WORKLOADS=a LABEL=w1`; M5 profiles: `make bench-profile LOAD=calibrate\|gradual\|spike\|sustained LOW=<ops/s> HIGH=<ops/s>` with `make autoscale` running |
 | Monitoring | `make monitoring-check` (alert rule tests); the drills in [`docs/m4/runbook.md`](docs/m4/runbook.md): stop a node, see `NodeDown` in Telegram and on the dashboard |
+| Rebalancing | `make local-join` / `make local-leave`: sizes before and after, 0 lost writes; results in [`docs/m5/rebalancing.md`](docs/m5/rebalancing.md); `go test ./internal/coordinator/ -run Migration` (`KV_MIGRATION_KEYS=100000` for the large run) |
+| Autoscaling | `go test ./internal/scale/` (the decision table, the AWS CLI calls); `make monitoring-check` (scale-out/in alerts); a whole cycle on compose in [`docs/m5/autoscaling-local.md`](docs/m5/autoscaling-local.md) |
+| Health and version | `/health` (live), `/health/ready` (503 + reason until a replica knows its leader, or the coordinator its sets), `/version` on every process |
+| Ops agent | `(cd cmd/kvops && go test ./...)` (loop with a fake model, evaluation set loads); `make ops-eval` (billed) |
 | Versions, keys, MCP | `go test ./internal/store/ ./internal/shard/ ./internal/auth/ ./internal/coordinator/`; `(cd cmd/kvmcp && go test ./...)` |
 
 The scenarios each check must satisfy are in the
@@ -195,7 +260,38 @@ The scenarios each check must satisfy are in the
 [M2 specs](openspec/changes/archive/2026-12-07-m2-sharding/specs/), now merged into
 [`openspec/specs/`](openspec/specs/).
 
-## What changed since M3
+## What changed since M4
+
+- **Rebalancing (ADR-0033):** replica sets have states (pending, active, leaving,
+  retired); a migration copies a snapshot at the commit point, then the committed tail of
+  the moving keys only, then cuts over per source behind a replicated freeze record and a
+  write hold of at most 2 s on those keys; then purge. Progress is persisted and resumes after
+  a coordinator restart. Record format 3 (freeze, unfreeze, purge records). Only the extra
+  set shard-3 can leave.
+- **Autoscaling (ADR-0032, ADR-0035):** `cmd/kvscale` on the laptop with lab credentials;
+  scale-out on write p99 (50 ms, confirmed on the leader) at ≥ 100 req/s; scale-in after
+  10 min below and the load under half of the scale-out load; guards; shard-3 as three
+  single-subnet Auto Scaling groups (max 1) sized with `update-auto-scaling-group`; after
+  lab session 1 no read trigger (ADR-0037) and no scale-in protection (ADR-0038). New bucket edge 12 ms;
+  recording rules and alerts `ScaleOutDue`, `ScaleInLatencyOk`, `CoordinatorBound`,
+  `LeadersColocated`, `MigrationStalled`; Prometheus finds replicas through the coordinator's
+  `/sd` (http_sd).
+- **Leaders (ADR-0036):** a node with no leader gets the next one; planned leader transfer
+  (`POST /v1/admin/shards/{id}/leader`), fenced, only on request.
+- **Health:** `/health/ready` and `/version` (commit, build time, Go version) on every
+  process; replicas answer health while they replay their log.
+- **Ops agent (ADR-0034):** `cmd/kvops`, its own Go module: read-only tools, one proposal
+  per run, deterministic checks, a person approves on the host, kvscale executes after its
+  guards; an evaluation set of six recorded situations. The model is chosen per run
+  (ADR-0041): Gemini's free tier by default, 6/6 on the evaluation set; in AWS (session 5)
+  it proposed the leader transfer that kvscale executed after approval.
+- **Infrastructure:** coordinator t3.medium; ports 8083/9183; monitor root volume 30 GB;
+  Loki keeps 12 h; `make up-app` refuses while shard-3 has instances.
+- **Internal API (ADR-0040):** the coordinator's heartbeat and set-list routes on port 8090,
+  open to the replicas' security group only, no longer on the public port 8080; forgetting a
+  set is `DELETE /v1/admin/shards/{id}` with the admin scope.
+
+## What changed in M4 (since M3)
 
 - **Metrics:** `/metrics` on its own port (coordinator 9180, replicas 9181/9182) on every
   process; SLIs are availability and p99 per shard at the coordinator, plus a probe from

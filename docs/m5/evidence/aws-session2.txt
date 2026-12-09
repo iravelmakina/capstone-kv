@@ -1,0 +1,140 @@
+M5 lab session 2 — 2026-12-05 (times UTC; kvscale's own lines are in CET, +01:00)
+Run by Claude Code (Opus 5.5) on the author's go-ahead for the session plan ("Yes, go
+ahead"); the author ran `make autoscale` in a terminal. Account ID masked as <ACCOUNT_ID>.
+
+== Release and deploy
+git commit 779a19b (Go profiler on the metrics port, task 10.5) -> make release ->
+released 779a19b34e06; make up-app MONITORING=true BENCH=true: change set 21 Add, 0 Modify,
+0 Remove; CREATE_COMPLETE, AppVersion 779a19b34e06 (includes ADR-0037/0038/0039 code).
+/version: {"version":"779a19b34e06","buildTime":"2026-12-05T19:01:42Z","goVersion":"go1.24.13","role":"coordinator"}
+make smoke-aws: coordinator and all 6 replicas on 779a19b34e06; create table, CREATE, READ,
+EXISTS, DELETE, READ/EXISTS after delete all ok; SSM status: Success.
+Prometheus: coordinator 1 up, replica 6 up (http_sd), probe 1 up, prometheus 1 up.
+Coordinator metrics port (SSM port forward): /debug/pprof/ answers; process_cpu_seconds_total
+and go_gomaxprocs 2 exported.
+
+== Task 10.5: workload B on 2 sets, coordinator CPU profile
+make bench-aws WORKLOADS=b RUNS=1 LABEL=s2-b (16 threads, unthrottled):
+  failed requests logged: 0
+  READ   - Takes(s): 328.1, Count: 950155, OPS: 2896.4, Avg(us): 4994, Min(us): 1087, Max(us): 118079, 50th(us): 4527, 90th(us): 8075, 95th(us): 9423, 99th(us): 13439, 99.9th(us): 28639, 99.99th(us): 
+  READ_ERROR - Takes(s): 265.3, Count: 1, OPS: 0.0, Avg(us): 3123, Min(us): 3122, Max(us): 3123, 50th(us): 3123, 90th(us): 3123, 95th(us): 3123, 99th(us): 3123, 99.9th(us): 3123, 99.99th(us): 3123
+  TOTAL  - Takes(s): 328.1, Count: 999999, OPS: 3048.3, Avg(us): 5234, Min(us): 1087, Max(us): 118079, 50th(us): 4679, 90th(us): 8687, 95th(us): 10199, 99th(us): 14271, 99.9th(us): 28879, 99.99th(us):
+  UPDATE - Takes(s): 328.0, Count: 49844, OPS: 151.9, Avg(us): 9812, Min(us): 5664, Max(us): 82111, 50th(us): 9279, 90th(us): 12887, 95th(us): 14303, 99th(us): 18719, 99.9th(us): 31423, 99.99th(us): 5
+Coordinator CPU during the run: process (rate(process_cpu_seconds_total)/go_gomaxprocs)
+0.52-0.53 from 19:10:56 to 19:14:02; instance (CloudWatch CPUUtilization, 5-min) maximum
+92.3%, average 92.0% for 19:10-19:15.
+CPU profile of the coordinator, 30 s from 19:09:18 (read rate 2,516 req/s; 24.6 s of samples
+in 30.1 s, 0.82 of a core), cumulative:
+  net/http server, conn.serve                 35.0%
+  Coordinator.read -> ask (2 replica calls)   27.3% / 26.2%
+  syscall Syscall6 (network read/write)       21.9% flat; syscall.write 17.1%
+  net/http client Transport.roundTrip         16.1%
+  runtime.mallocgc                            12.7%
+  runtime.newstack / copystack (stack growth)  7.0% / 6.5%
+  log/slog JSON handler (one line a request)   6.1%
+  net/textproto header parsing                 4.8%
+`top` on the coordinator during workload A (19:18:28-19:18:38, about 1,160 ops/s), % of one core:
+      PID USER      PR  NI    VIRT    RES    SHR S  %CPU  %MEM     TIME+ COMMAND
+    11310 65532     20   0 1234828  16336   7252 S  61.1   0.4   7:33.03 kvnode
+    24505 root      20   0 2201332 220272 139944 S  23.8   5.6   2:45.45 alloy
+     5910 root      20   0 2488932 103868  61580 S  20.2   2.6   2:22.13 dockerd
+    11179 root      20   0 2112692  19956  14168 S   6.4   0.5   0:44.01 containerd-shim
+       15 root      20   0       0      0      0 S   0.1   0.0   0:00.35 ksoftirqd/0
+  %Cpu(s): 36.3 us, 13.2 sy,  0.0 ni, 43.6 id,  0.2 wa,  0.0 hi,  6.6 si,  0.2 st
+Reading: the per-request log line costs the coordinator instance about half a core outside
+the process (alloy 24%, dockerd 20%, containerd-shim 6%) next to kvnode's 61%, which is why
+the process metric (ADR-0039) reads 52% while CloudWatch reads 92% under workload B.
+
+== Comparison: workload A on 2 sets (make bench-aws WORKLOADS=a RUNS=1 LABEL=s2-a-2sets)
+  failed requests logged: 0
+  READ   - Takes(s): 669.8, Count: 499861, OPS: 746.2, Avg(us): 3411, Min(us): 1169, Max(us): 91583, 50th(us): 3029, 90th(us): 5099, 95th(us): 6187, 99th(us): 11471, 99.9th(us): 31615, 99.99th(us): 60
+  TOTAL  - Takes(s): 669.8, Count: 1000000, OPS: 1492.9, Avg(us): 10663, Min(us): 1169, Max(us): 117119, 50th(us): 7171, 90th(us): 24447, 95th(us): 28511, 99th(us): 35103, 99.9th(us): 44703, 99.99th(u
+  UPDATE - Takes(s): 669.8, Count: 500139, OPS: 746.7, Avg(us): 17911, Min(us): 5320, Max(us): 117119, 50th(us): 16799, 90th(us): 28447, 95th(us): 31599, 99th(us): 37279, 99.9th(us): 48959, 99.99th(us
+
+== Task 8.3: autoscaling under a load step (kvscale started by the author, 19:34:39)
+`make autoscale` (capacity aws, autoscaling on, ops dir ops/); `make alertmanager` was not
+running, so kvscale's decisions were logged but not delivered to Telegram ("notify failed:
+... localhost:9093 ... connection refused").
+First load step: make bench-profile LOAD=sustained LOW=900 HIGH=900. At 900 ops/s (19:33-19:41)
+write p99 stayed 34-46 ms on both shards (leaders 29-39 ms): under the 50 ms edge, and
+kvscale logged "2 sets; no scale-out condition" every 15 s. (In calibration on 2026-12-03 the
+same rate, reached by stepping up, put shard-2 over 400 ms.) The step was stopped
+(aws ssm cancel-command left kvbench running on the client; pkill -INT stopped it at 19:41:50).
+Second load step: make bench-profile LOAD=sustained LOW=1500 HIGH=1500 from 19:42:30
+(about 2 minutes of unthrottled loading with 96 threads first).
+kvscale decisions (ops/kvscale.log, changes only):
+  2026-12-05T20:45:37.117189+01:00 launch: scale-out due for [shard-2/write shard-1/write] at 920 req/s 
+  2026-12-05T20:47:31.298168+01:00 join: shard-3 registered and serves: migrate its keys in 
+  2026-12-05T20:47:47.469148+01:00 none: migration add-shard-3-1796500051 is cutover 
+  (19:45:37 UTC = 20:45:37 CET.) The launch came from the loading phase (write p99 about 240 ms
+  on both shards for 3 minutes); the 1,500 ops/s phase that followed breached on its own
+  (19:47:30: shard-1 102 ms, shard-2 190 ms, leaders 96 / 180 ms).
+Groups after the launch: velmakina-kv-app-shard-3a/-3b/-3c desired 1, 1 instance each
+(update-auto-scaling-group, ADR-0038; no AccessDenied).
+Launch to join 1 min 54 s; ring of 3 at 19:48:11 (kv_ring_shards); nodes 3 -> 6 (kv_nodes).
+Metrics at 1,500 ops/s (coordinator write p99, leaders' write p99, requests/s per shard):
+  19:47:30 coord_p99[shard-2/read=0.015 shard-2/write=0.19 shard-1/write=0.102 shard-1/read=0.015] leader_w[shard-2=0.18 shard-1=0.096] rate[shard-2=777.513 shard-1=722.417] coord_cpu[=0.311] ring[=2] nodes[=6]
+  19:49:33 coord_p99[shard-2/read=0.018 shard-2/write=0.09 shard-1/write=0.052 shard-1/read=0.019 shard-3/read=0.03 shard-3/write=0.234] leader_w[shard-2=0.081 shard-1=0.046 shard-3=0.226] rate[shard-2=549.035 shard-1=474.957 shard-3=471.318] coord_cpu[=0.309] ring[=3] nodes[=6]
+  19:50:35 coord_p99[shard-2/read=0.018 shard-2/write=0.04 shard-1/write=0.04 shard-1/read=0.017 shard-3/read=0.02 shard-3/write=0.196] leader_w[shard-2=0.033 shard-1=0.032 shard-3=0.191] rate[shard-2=498.774 shard-1=449.383 shard-3=551.826] coord_cpu[=0.307] ring[=3] nodes[=6]
+  19:52:39 coord_p99[shard-2/read=0.012 shard-2/write=0.035 shard-1/write=0.034 shard-1/read=0.012 shard-3/read=0.015 shard-3/write=0.165] leader_w[shard-2=0.03 shard-1=0.029 shard-3=0.156] rate[shard-2=500.296 shard-1=449.609 shard-3=550.087] coord_cpu[=0.312] ring[=3] nodes[=6]
+  19:53:40 coord_p99[shard-2/read=0.012 shard-2/write=0.035 shard-1/write=0.032 shard-1/read=0.012 shard-3/read=0.016 shard-3/write=0.217] leader_w[shard-2=0.03 shard-1=0.029 shard-3=0.213] rate[shard-2=500.052 shard-1=448.148 shard-3=551.8] coord_cpu[=0.313] ring[=3] nodes[=6]
+Shard-1 and shard-2 recovered to 32-40 ms; shard-3 itself stayed at 165-217 ms, with its
+leader at the same value (the time is spent in shard-3), while taking the most requests (552/s)
+and keys (36,461 vs 30,380 / 33,160). Shard-3 instances' CPU at most 48% (5-min max), unlimited
+credits, one replica each. Open: either the hottest zipfian keys moved to shard-3, or the new
+instances' snapshot-restored volumes are slow on first block access (EBS lazy loading),
+which a leader's commit wait would show. ScaleOutDue kept firing for shard-3; kvscale did
+nothing more (upper bound: 3 sets).
+
+Client summary of the 1,500 ops/s step (19:44:13-20:14:13; 2 sets until 19:48, then 3):
+  READ   - Takes(s): 1800.1, Count: 1349307, OPS: 749.6, Avg(us): 4050, Min(us): 1185, Max(us): 427519, 50th(us): 2823, 90th(us): 5435, 95th(us): 8207, 99th(us): 29311, 99.9th(us): 125439, 99.99th(us)
+  TOTAL  - Takes(s): 1800.1, Count: 2700000, OPS: 1500.0, Avg(us): 10162, Min(us): 1185, Max(us): 595455, 50th(us): 6715, 90th(us): 17919, 95th(us): 25519, 99th(us): 86207, 99.9th(us): 282111, 99.99th
+  UPDATE - Takes(s): 1800.1, Count: 1350693, OPS: 750.4, Avg(us): 16268, Min(us): 5180, Max(us): 595455, 50th(us): 10815, 90th(us): 23967, 95th(us): 35263, 99th(us): 137215, 99.9th(us): 328959, 99.99t
+     failed requests logged: 0
+Full output: bench-results/779a19b34e06/20261205T201429Z-sustained.txt (also in S3).
+
+== Comparison: workloads A and B on 3 sets (make bench-aws WORKLOADS="a b" RUNS=1 LABEL=s2-ab-3sets,
+16 threads, 20:15-20:31, autoscaling on but at its upper bound and held by the rate guard)
+  == workload a, run 1 (20:16:47)
+  READ   - Takes(s): 546.0, Count: 500520, OPS: 916.8, Avg(us): 3602, Min(us): 1132, Max(us): 224895, 50th(us): 3137, 90th(us): 5579, 95th(us): 6951, 99th(us): 11791, 99.9th(us): 33439, 99.99th(us): 6
+  TOTAL  - Takes(s): 546.0, Count: 1000000, OPS: 1831.6, Avg(us): 8691, Min(us): 1132, Max(us): 225663, 50th(us): 6983, 90th(us): 17951, 95th(us): 21471, 99th(us): 28911, 99.9th(us): 54303, 99.99th(us
+  UPDATE - Takes(s): 546.0, Count: 499480, OPS: 914.9, Avg(us): 13790, Min(us): 5396, Max(us): 225663, 50th(us): 12471, 90th(us): 21359, 95th(us): 24575, 99th(us): 32015, 99.9th(us): 63551, 99.99th(us
+  failed requests logged: 0
+  == workload b, run 1 (20:25:53)
+  READ   - Takes(s): 333.4, Count: 950710, OPS: 2851.8, Avg(us): 5082, Min(us): 1090, Max(us): 226047, 50th(us): 4495, 90th(us): 8463, 95th(us): 9935, 99th(us): 14471, 99.9th(us): 33791, 99.99th(us): 
+  TOTAL  - Takes(s): 333.4, Count: 1000000, OPS: 2999.6, Avg(us): 5316, Min(us): 1090, Max(us): 226047, 50th(us): 4651, 90th(us): 9015, 95th(us): 10567, 99th(us): 15159, 99.9th(us): 34271, 99.99th(us)
+  UPDATE - Takes(s): 333.4, Count: 49290, OPS: 147.9, Avg(us): 9821, Min(us): 5496, Max(us): 94463, 50th(us): 9215, 90th(us): 12927, 95th(us): 14479, 99th(us): 19887, 99.9th(us): 40703, 99.99th(us): 6
+  failed requests logged: 0
+                      2 sets (19:17-19:28 / 19:08-19:14)   3 sets      change
+  A total, ops/s            1,492.9                         1,831.6     +22.7%
+  A update p99, ms             37.3                            32.0     -14%
+  A read p99, ms               11.5                            11.8     +3%
+  B total, ops/s            3,048.3                         2,999.6     -1.6%
+  B read p99, ms               13.4                            14.5
+Reading: the third set raises the write-bound ceiling; reads are bound by the coordinator
+(ADR-0037), so B doesn't move.
+
+== Scale-in (task 8.3), the load gone after 20:31:27
+kvscale decisions (CET, the first line of each run of the same decision):
+  21:20:05 none: 3 sets; latency not below the thresholds for 10 minutes yet
+  21:30:29 none: scale-in due | load still 2375 req/s, at or above 518 (0.75 x 2/3 of 1036 at scale-out)
+  21:34:45 none: 3 sets; latency not below the thresholds for 10 minutes yet
+  21:45:10 leave: every shard below the thresholds for 10 minutes at 0 req/s
+  21:45:27 none: migration remove-shard-3-1796503510 is copying
+  21:45:43 stop: shard-3 is retired: stop its instances
+  21:46:01 forget: shard-3 is retired and stopped: the coordinator forgets it
+  21:46:17 none: 2 sets; no scale-out condition
+  - 21:31 CET: ScaleInLatencyOk held, but the rate guard blocked: "load still 2,437 req/s, at or
+    above 518 (0.75 x 2/3 of 1,036 at scale-out)" (ADR-0032; the 10-minute rate still held
+    workload B). Then workload B's read p99 over 12 ms (5-minute window) reset the 10 minutes.
+  - 20:45:10 UTC leave; 20:45:43 stop (groups to 0 through update-auto-scaling-group; the
+    instances terminated by themselves, no scale-in protection, ADR-0038); 20:46:01 forget.
+  - 20:46:42: no shard-3 instances left; GET /v1/admin/cluster: ring [shard-1, shard-2], both
+    active, nothing re-registered. Keys back to 51,082 / 48,919 (as before the join).
+Whole cycle by kvscale alone: launch 19:45:37, join 19:47:31, ring of 3 at 19:48:11, leave
+20:45:10, forget 20:46:01 (UTC).
+
+== Teardown (author: Ctrl-C not yet given to kvscale; make down-app, ~22:05-22:15 CET)
+velmakina-kv-app deleted, without hanging (no shard-3 instances were left, and the groups
+have no scale-in protection any more). Afterwards (22:18 CET): no instances, no Auto
+Scaling groups; stacks left velmakina-kv-network and velmakina-kv-artifacts (long-lived).

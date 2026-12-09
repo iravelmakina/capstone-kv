@@ -4,6 +4,8 @@
   together with the AI-review verdicts. Drafted with Claude Code from the decision list she
   approved; revised after the AI design review (`docs/m4/ai-review.md`).
 - Date: 2026-11-27
+- Superseded in part by ADR-0040: the coordinator's internal API moves to a port of its own,
+  open only to the replicas; forgetting a set moves to the admin API.
 
 ## Context
 

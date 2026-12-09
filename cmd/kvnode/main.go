@@ -3,7 +3,7 @@
 // environment variable, so the same image runs everywhere and only its configuration differs.
 //
 //	kvnode --role=coordinator --expected-shards=2 --leaders=shard-1=1a,shard-2=2b
-//	kvnode --role=shard --shard=shard-1 --replica=1a --coordinator=http://10.20.0.10:8080 --advertise=http://10.20.64.11:8081
+//	kvnode --role=shard --shard=shard-1 --replica=1a --coordinator=http://10.20.0.10:8090 --advertise=http://10.20.64.11:8081
 //
 // Every flag can also be set as KV_<NAME> (e.g. KV_ROLE, KV_SHARD, KV_REPLICA), which is
 // how the container gets its settings.
@@ -16,6 +16,7 @@ import (
 	"log"
 	"log/slog"
 	"net/http"
+	"net/http/pprof"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -26,6 +27,7 @@ import (
 
 	"github.com/iravelmakina/capstone-kv/internal/auth"
 	"github.com/iravelmakina/capstone-kv/internal/coordinator"
+	"github.com/iravelmakina/capstone-kv/internal/health"
 	"github.com/iravelmakina/capstone-kv/internal/ring"
 	"github.com/iravelmakina/capstone-kv/internal/shard"
 	"github.com/iravelmakina/capstone-kv/internal/store"
@@ -67,7 +69,10 @@ func main() {
 	leaders := flag.String("leaders", env("KV_LEADERS", ""), "first leader per shard, e.g. shard-1=1a,shard-2=2b")
 	vnodes := flag.Int("vnodes", envInt("KV_VNODES", ring.DefaultVirtualNodes), "virtual nodes per shard (ADR-0011)")
 	apiKeys := flag.String("api-keys-file", env("KV_API_KEYS_FILE", ""), "API key hashes and scopes (ADR-0027); empty = no keys required")
+	internalListen := flag.String("internal-listen", env("KV_INTERNAL_LISTEN", ":8090"), "address of the internal API (replica heartbeats, set list), apart from the public API (ADR-0040)")
 	timeout := flag.Duration("heartbeat-timeout", envDuration("KV_HEARTBEAT_TIMEOUT", 15*time.Second), "silence after which a replica is unavailable")
+	migRate := flag.Int("migration-rate", envInt("KV_MIGRATION_RATE", 2000), "records a migration copies per second, at most (ADR-0033)")
+	firstWait := flag.Duration("first-leader-wait", envDuration("KV_FIRST_LEADER_WAIT", 3*time.Minute), "how long a new set waits for all its replicas before choosing its first leader from a majority (ADR-0036)")
 
 	// Replica settings.
 	shardID := flag.String("shard", env("KV_SHARD", ""), "replica set this replica belongs to, e.g. shard-1")
@@ -92,7 +97,16 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	var handler, metricsHandler http.Handler
+	// Listen before opening the logs: replaying a long log takes a while, and meanwhile the
+	// node answers /health/live (200), /version and /health/ready (503 "replaying") instead
+	// of refusing connections (M5, spec health-endpoints). The real handler replaces it
+	// once the logs are replayed.
+	api := health.NewSwap(health.Starting(health.NewVersion(*role, *shardID, *replicaID)))
+	srv := &http.Server{Addr: *listen, Handler: api, ReadHeaderTimeout: 5 * time.Second}
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- srv.ListenAndServe() }()
+
+	var handler, metricsHandler, sdHandler, internalHandler http.Handler
 	var closeStore func() error
 	switch *role {
 	case "coordinator":
@@ -107,12 +121,13 @@ func main() {
 		closeStore = func() error { leaderStore.Close(); return tables.Close() }
 		members, err := coordinator.NewMembership(ring.New(*vnodes), coordinator.MembershipConfig{
 			Timeout: *timeout, ExpectedShards: *expected, Replicas: *replicas,
-			Leaders: leaderStore, Preferred: parsePairs(*leaders),
+			Leaders: leaderStore, Preferred: parsePairs(*leaders), FirstLeaderWait: *firstWait,
 		})
 		if err != nil {
 			log.Fatalf("load leader assignments: %v", err)
 		}
 		go members.Watch(ctx, time.Second)
+		go members.RunMigrations(ctx, coordinator.RunnerConfig{Rate: *migRate}) // ADR-0033
 		// R + W > N: with W = 2 two replicas answer each read, with W = 1 all of them (ADR-0021).
 		r := *replicas + 1 - *w
 		coord := coordinator.New(tables, members, r)
@@ -126,7 +141,8 @@ func main() {
 		} else {
 			log.Print("no API keys file: the public API is open (local use only)")
 		}
-		handler, metricsHandler = coord.Handler(), coord.MetricsHandler()
+		handler, metricsHandler, sdHandler = coord.Handler(), coord.MetricsHandler(), coord.SDHandler()
+		internalHandler = coord.InternalHandler()
 		log.Printf("coordinator: %d shards × %d replicas, W=%d R=%d, %d virtual nodes", *expected, *replicas, *w, r, *vnodes)
 
 	case "shard":
@@ -150,24 +166,37 @@ func main() {
 		log.Fatal("--role must be coordinator or shard")
 	}
 
-	srv := &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second}
-	metricsMux := http.NewServeMux()
-	metricsMux.Handle("GET /metrics", metricsHandler)
-	metricsSrv := &http.Server{Addr: *metricsListen, Handler: metricsMux, ReadHeaderTimeout: 5 * time.Second}
+	api.Set(handler) // logs replayed: serve the real API from now on
+	metricsSrv := &http.Server{Addr: *metricsListen, Handler: newMetricsMux(metricsHandler, sdHandler), ReadHeaderTimeout: 5 * time.Second}
 	go func() {
 		if err := metricsSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("metrics listener: %v", err)
 		}
 	}()
+	// The coordinator's internal API on a port of its own, which only the replicas reach
+	// (ADR-0040); a replica has no such listener.
+	var internalSrv *http.Server
+	if internalHandler != nil {
+		internalSrv = &http.Server{Addr: *internalListen, Handler: internalHandler, ReadHeaderTimeout: 5 * time.Second}
+		go func() {
+			if err := internalSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Fatalf("internal listener: %v", err)
+			}
+		}()
+		log.Printf("internal API on %s", *internalListen)
+	}
 	go func() {
 		<-ctx.Done()
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		metricsSrv.Shutdown(shutdown)
+		if internalSrv != nil {
+			internalSrv.Shutdown(shutdown)
+		}
 		srv.Shutdown(shutdown)
 	}()
 	log.Printf("listening on %s, metrics on %s", *listen, *metricsListen)
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	if err := <-serveErr; err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
 	if err := closeStore(); err != nil {
@@ -184,4 +213,21 @@ func parsePairs(s string) map[string]string {
 		}
 	}
 	return m
+}
+
+// newMetricsMux serves the metrics port (ADR-0025): /metrics, /sd on the coordinator
+// (ADR-0035), and Go's profiler under /debug/pprof/ (ADR-0037: where the coordinator's CPU
+// goes). The port is open to the monitor only; reach it with SSM port forwarding.
+func newMetricsMux(metricsHandler, sdHandler http.Handler) *http.ServeMux {
+	mux := http.NewServeMux()
+	mux.Handle("GET /metrics", metricsHandler)
+	if sdHandler != nil {
+		mux.Handle("GET /sd", sdHandler) // Prometheus finds the replicas here (ADR-0035)
+	}
+	mux.HandleFunc("GET /debug/pprof/", pprof.Index) // heap, goroutine, allocs, ...
+	mux.HandleFunc("GET /debug/pprof/cmdline", pprof.Cmdline)
+	mux.HandleFunc("GET /debug/pprof/profile", pprof.Profile) // CPU, ?seconds=30
+	mux.HandleFunc("GET /debug/pprof/symbol", pprof.Symbol)
+	mux.HandleFunc("GET /debug/pprof/trace", pprof.Trace)
+	return mux
 }

@@ -1,0 +1,235 @@
+M5 lab session 1 — 2026-12-03 (times UTC)
+Run by Claude Code (Opus 5.5) on the author's instruction ("You run them"); the author ran
+`make secrets`. Account ID masked as <ACCOUNT_ID>. Commands are the repository's Make targets.
+
+== Identity (aws sts get-caller-identity --profile academy)
+role voclabs, account <ACCOUNT_ID>, us-east-1
+
+== Keys (make ops-key, then make secrets by the author)
+velmakina-kv/api-keys: ops [read,write,delete,admin], probe [read], mcp [read,write],
+mcp-delete [read,write,delete], ops-agent [status]
+
+== Release and deploy
+make release                              -> released 1e8a2fe2c637 to s3://velmakina-kv-artifacts-<ACCOUNT_ID>/releases/1e8a2fe2c637/
+                                             (first try failed before any upload: Docker Desktop was not running)
+make up-app MONITORING=true BENCH=true    -> change set: 21 Add, 0 Modify, 0 Remove; executed with CONFIRM=yes
+                                             CREATE_COMPLETE, AppVersion 1e8a2fe2c637
+Instances: Coordinator t3.medium; NodeA, NodeB, NodeC, MonitorInstance, BenchmarkClientInstance t3.small.
+Groups velmakina-kv-app-shard-3a, -3b, -3c created with no instances.
+
+== /health/ready and /version from the laptop
+{"status":"ok","role":"coordinator","ready":true}
+{"version":"1e8a2fe2c637","buildTime":"2026-12-03T18:34:31Z","goVersion":"go1.24.13","role":"coordinator"}
+
+== make smoke-aws (on the coordinator through SSM)
+ok   coordinator version (1e8a2fe2c637)
+ok   shard http://10.20.68.145:8081 version (1e8a2fe2c637)
+ok   shard http://10.20.95.28:8081 version (1e8a2fe2c637)
+ok   shard http://10.20.102.124:8081 version (1e8a2fe2c637)
+ok   shard http://10.20.68.145:8082 version (1e8a2fe2c637)
+ok   shard http://10.20.95.28:8082 version (1e8a2fe2c637)
+ok   shard http://10.20.102.124:8082 version (1e8a2fe2c637)
+ok   create table (201) / CREATE (200) / READ (200) / READ returns value / EXISTS (200)
+ok   DELETE (204) / READ after delete (404) / EXISTS after delete (404)
+SSM status: Success
+
+== Prometheus (make prometheus): targets
+coordinator 1 up, replica 6 up (found through the coordinator's /sd, http_sd), probe 1 up, prometheus 1 up
+
+== Leader placement drill (ADR-0036): stop node B (leads shard-2), start it again
+Node A 10.20.68.145 (1a, 2a), node B 10.20.95.28 (1b, 2b), node C 10.20.102.124 (1c, 2c).
+Cluster state read with the ops-agent key (status scope): GET /v1/admin/cluster.
+18:39:07 before: [{"id":"shard-1","epoch":1,"leader":"1a","down":[]},{"id":"shard-2","epoch":1,"leader":"2b","down":[]}]
+18:39:07 stop node B: stopping
+18:39:24 [{"id":"shard-1","epoch":1,"leader":"1a","down":["1b"]},{"id":"shard-2","epoch":2,"leader":"2c","down":["2b"]}]
+18:39:30 start node B: pending
+18:39:32 [{"id":"shard-1","epoch":1,"leader":"1a","down":["1b"]},{"id":"shard-2","epoch":2,"leader":"2c","down":["2b"]}]
+18:39:42 [{"id":"shard-1","epoch":1,"leader":"1a","down":["1b"]},{"id":"shard-2","epoch":2,"leader":"2c","down":["2b"]}]
+18:39:52 [{"id":"shard-1","epoch":1,"leader":"1a","down":[]},{"id":"shard-2","epoch":2,"leader":"2c","down":[]}]
+[{"id":"shard-1","leader":"1a","last":[{"id":"1a","available":true,"last":{"epoch":0,"lsn":0}},{"id":"1b","available":true,"last":{"epoch":0,"lsn":0}},{"id":"1c","available":true,"last":{"epoch":0,"lsn":0}}]},{"id":"shard-2","leader":"2c","last":[{"id":"2a","available":true,"last":{"epoch":1,"lsn":2}},{"id":"2b","available":true,"last":{"epoch":1,"lsn":2}},{"id":"2c","available":true,"last":{"epoch":1,"lsn":2}}]}]
+Result: shard-2's new leader was 2c on node C, the node that led nothing, not 2a on node A
+(which leads shard-1): about 17 s from the stop to the new epoch. Node B's replicas were
+available again 22 s after the start, as followers, at the same position as their leaders;
+no leader moved by itself (a transfer happens only on request).
+
+== Calibration (task 8.1): make bench-profile LOAD=calibrate LOW=300 HIGH=2400 THREADS=96
+YCSB A (50% reads, 50% updates, zipfian), 100,000 records x 1 KB, 2 replica sets, W = 2, R = 2,
+autoscaling off (kvscale not running). Client summary per 3-minute step (ms):
+step  target  achieved  read p99  update p50  update p99  failed
+  1     300     299.2      6.1        6.9        20.3       0
+  2     600     599.5      7.1        7.8        41.7       0
+  3     900     899.2     11.3        9.3       282.6       0
+  4    1200    1199.5     13.3       12.6       303.4       0
+  5    1500    1499.2     14.1       20.1       271.6       0
+  6    1800    1637.3     22.5       94.0       345.1       0
+  7    2100    1660.4     22.1       95.6       326.4       0
+  8    2400    1670.0     22.1       95.6       320.3       0
+(steps 6-8 could not reach their target: saturation at about 1,650-1,670 ops/s)
+Full output: bench-results/1e8a2fe2c637/20261203T190959Z-calibrate.txt (also in S3).
+
+Server side near the end of each step (Prometheus recording rules, seconds):
+18:45:37 coord_p99[read=0.001 shard-2/read=0.006 shard-2/write=0.029 shard-1/write=0.013 shard-1/read=0.005] leader_w_p99[shard-2=0.026 shard-1=0.012] replica_r_p99[shard-2=0.004 shard-1=0.003] rate[shard-2=152.87 shard-1=147.061]
+18:48:41 coord_p99[read=0.001 shard-2/read=0.008 shard-2/write=0.098 shard-1/write=0.02 shard-1/read=0.007] leader_w_p99[shard-2=0.093 shard-1=0.019] replica_r_p99[shard-2=0.005 shard-1=0.004] rate[shard-2=311.383 shard-1=288.687]
+18:51:44 coord_p99[read=0.001 shard-2/read=0.012 shard-2/write=0.443 shard-1/write=0.044 shard-1/read=0.009] leader_w_p99[shard-2=0.439 shard-1=0.042] replica_r_p99[shard-2=0.007 shard-1=0.004] rate[shard-2=465.696 shard-1=434.33]
+18:54:47 coord_p99[read=0.001 shard-2/read=0.01 shard-2/write=0.383 shard-1/write=0.083 shard-1/read=0.008] leader_w_p99[shard-2=0.38 shard-1=0.081] replica_r_p99[shard-2=0.006 shard-1=0.004] rate[shard-2=620.043 shard-1=579.939]
+18:57:50 coord_p99[read=0.001 shard-2/read=0.011 shard-2/write=0.415 shard-1/write=0.109 shard-1/read=0.01] leader_w_p99[shard-2=0.411 shard-1=0.108] replica_r_p99[shard-2=0.006 shard-1=0.004] rate[shard-2=774.887 shard-1=725]
+19:00:54 coord_p99[read=0.001 shard-2/read=0.018 shard-2/write=0.474 shard-1/write=0.197 shard-1/read=0.017] leader_w_p99[shard-2=0.472 shard-1=0.192] replica_r_p99[shard-2=0.006 shard-1=0.004] rate[shard-2=835.417 shard-1=780.504]
+19:04:58 coord_p99[read=0.001 shard-2/read=0.018 shard-2/write=0.462 shard-1/write=0.216 shard-1/read=0.017] leader_w_p99[shard-2=0.46 shard-1=0.211] replica_r_p99[shard-2=0.005 shard-1=0.004] rate[shard-2=867.122 shard-1=807.652]
+19:09:03 coord_p99[read=0.001 shard-2/read=0.017 shard-2/write=0.467 shard-1/write=0.198 shard-1/read=0.016] leader_w_p99[shard-2=0.466 shard-1=0.191] replica_r_p99[shard-2=0.006 shard-1=0.004] rate[shard-2=859.939 shard-1=803.791]
+Alerts (firing windows, Prometheus ALERTS):
+  ScaleOutDue shard-2 write: 18:53:15 on (its 3-minute pending restarted once at 18:50:10,
+    when the leader's 2-minute p99 dipped to 35 ms for one evaluation); shard-1: 18:57:15 on
+    (both also fired 18:45:00-18:45:15 from the unthrottled data load before step 1)
+  WriteLatencyHigh: 18:46:45-18:48:15 and from 19:00:15 (shard-1); 18:46:45-18:48:45 and from
+    18:55:15 (shard-2); ReadLatencyHigh from 19:05:45 (shard-2) / 19:06:30 (shard-1)
+  CoordinatorBound: never. ScaleOutDue for reads: never.
+CPU (CloudWatch, 5-min maximum, all instances in unlimited credit mode):
+  coordinator t3.medium 26 / 32 / 51 / 59 / 56 / 56 %  (18:40, 18:45, ... 19:05)
+  nodes A, B, C t3.small at most 32 / 31 / 38 %
+
+== Read-heavy check: make bench-aws WORKLOADS=b RUNS=1 LABEL=calib-b (16 threads, unthrottled)
+TOTAL 3,289.1 ops/s; READ p99 11.6 ms; UPDATE p99 20.6 ms; 0 failed
+Server side: coordinator read p99 9-10 ms, replicas' own read p99 at most 4 ms,
+  rate about 3,300 req/s; coordinator CPU maximum 98.8 % (19:15-19:20), nodes at most 37 %
+Full output: bench-results/1e8a2fe2c637/20261203T191937Z-calib-b.txt (also in S3).
+
+== Manual join of shard-3 (task 8.2): blocked
+autoscaling suspend-processes  -> AccessDenied for the voclabs role (not authorized to perform
+                                  autoscaling:SuspendProcesses)
+autoscaling set-desired-capacity (group shard-3a) -> AccessDenied (no identity-based policy
+                                  allows autoscaling:SetDesiredCapacity)
+Nothing changed: shard-3a..c still have desired 0 and no instances.
+
+== Steady load meant for the join (make bench-profile LOAD=sustained LOW=600 HIGH=600 THREADS=96)
+Ran 19:23:20-19:53:20 on 2 sets (the join could not start): 599.9 ops/s for 1,800 s, 0 failed;
+READ p99 8.3 ms; UPDATE p50 7.8 ms, p99 44.0 ms, p99.9 263 ms.
+Full output: bench-results/1e8a2fe2c637/20261203T195334Z-sustained.txt (also in S3).
+
+== Capacity for shard-3, tested by the author in the terminal
+aws autoscaling update-auto-scaling-group --auto-scaling-group-name velmakina-kv-app-shard-3a --desired-capacity 1
+  -> allowed (no output); the same for -3b and -3c (run by the author). So the lab role may
+     change a group's desired capacity through UpdateAutoScalingGroup, though it is denied
+     SetDesiredCapacity and SuspendProcesses. Processes stayed unsuspended for this test.
+
+== Manual join and leave of shard-3 under load (task 8.2)
+Load: make bench-profile LOAD=sustained LOW=600 HIGH=600 THREADS=96 on the client (YCSB A).
+Driver: a scratch copy of scripts/local-migrate.sh for AWS (sizes from Prometheus, verifier
+from the laptop against the coordinator's public URL, migration through the admin API).
+20:32:20 waiting for shard-3 (groups started by the author) to register and serve
+20:33:41 shard-3 serves
+== 20:33:41 before
+  shard-1 active leader 1a
+  shard-2 active leader 2c
+  shard-3 pending leader 3a
+  keys 1a 51082
+  keys 1b 51082
+  keys 1c 51082
+  keys 2a 48919
+  keys 2b 48919
+  keys 2c 48919
+  keys 3a 0
+  log_bytes 1a 1134903858
+  log_bytes 1b 1134786356
+  log_bytes 1c 1135295931
+  log_bytes 2a 1188406996
+  log_bytes 2b 1186934624
+  log_bytes 2c 1188031709
+  log_bytes 3a 0
+  requests/s shard-1 455
+  requests/s shard-2 434
+20:33:43 start migration {"add":"shard-3"}
+migration add-shard-3-1796330023
+== 20:34:11 after: done in 27 s
+{"ring":["shard-1","shard-2","shard-3"],"sources":{"shard-1":{"commitPoint":947916,"copied":21280,"left":67,"tailLSN":953658,"snapshotDone":true,"cutOver":true,"purged":true,"unfrozen":true},"shard-2":{"commitPoint":997420,"copied":16261,"left":107,"tailLSN":1001566,"snapshotDone":true,"cutOver":true,"purged":true,"unfrozen":true}}}
+  shard-1 active leader 1a
+  shard-2 active leader 2c
+  shard-3 active leader 3a
+  keys 1a 30410
+  keys 1b 30410
+  keys 1c 30410
+  keys 2a 33196
+  keys 2b 33196
+  keys 2c 33196
+  keys 3a 36497
+  keys 3b 36497
+  keys 3c 36497
+  log_bytes 1a 1150691624
+  log_bytes 1b 1150671241
+  log_bytes 1c 1150758768
+  log_bytes 2a 1205388288
+  log_bytes 2b 1205042976
+  log_bytes 2c 1205282776
+  log_bytes 3a 51803237
+  log_bytes 3b 51484303
+  log_bytes 3c 51443537
+  requests/s shard-1 301
+  requests/s shard-2 334
+  requests/s shard-3 136
+  coordinator 5xx during the migration: 0
+verifier: 101 writes during the migration, 101 acknowledged, 0 answered 5xx, 0 acknowledged but not read back
+  writes that waited on a cutover hold (kv_write_hold_seconds, cumulative buckets):
+    shard-1: 35 in all; <=0.05 s 9, <=0.12 s 11, <=0.25 s 35   (sum 4.37 s)
+    shard-2: 71 in all; <=0.05 s 10, <=0.12 s 24, <=0.25 s 62, <=0.5 s 71   (sum 11.68 s)
+
+== 20:35:23 before
+  shard-1 active leader 1a
+  shard-2 active leader 2c
+  shard-3 active leader 3a
+  keys 1a 30410
+  keys 1b 30410
+  keys 1c 30410
+  keys 2a 33196
+  keys 2b 33196
+  keys 2c 33196
+  keys 3a 36497
+  keys 3b 36497
+  keys 3c 36497
+  log_bytes 1a 1156083527
+  log_bytes 1b 1156065542
+  log_bytes 1c 1156183044
+  log_bytes 2a 1211318542
+  log_bytes 2b 1211013996
+  log_bytes 2c 1211231015
+  log_bytes 3a 58340185
+  log_bytes 3b 58644731
+  log_bytes 3c 58597970
+  requests/s shard-1 180
+  requests/s shard-2 202
+  requests/s shard-3 219
+20:35:25 start migration {"remove":"shard-3"}
+migration remove-shard-3-1796330125
+== 20:35:50 after: done in 23 s
+{"ring":["shard-1","shard-2"],"sources":{"shard-3":{"commitPoint":49135,"copied":37992,"left":21,"tailLSN":51490,"snapshotDone":true,"cutOver":true,"purged":true,"unfrozen":true}}}
+  shard-1 active leader 1a
+  shard-2 active leader 2c
+  shard-3 retired leader 3a
+  keys 1a 51175
+  keys 1b 51175
+  keys 1c 51175
+  keys 2a 49027
+  keys 2b 49027
+  keys 2c 49027
+  log_bytes 1a 1188635345
+  log_bytes 1b 1188601773
+  log_bytes 1c 1187924338
+  log_bytes 2a 1237918040
+  log_bytes 2b 1238354476
+  log_bytes 2c 1237777757
+  requests/s shard-1 218
+  requests/s shard-2 242
+  requests/s shard-3 141
+  coordinator 5xx during the migration: 0
+verifier: 98 writes during the migration, 98 acknowledged, 0 answered 5xx, 0 acknowledged but not read back
+  writes that waited on shard-3's cutover hold: 24
+
+== Teardown (author: make down-app, from 20:52)
+Nodes, client and security group rules went first; shard-3's three groups stayed in
+DELETE_IN_PROGRESS: CloudFormation set them to desired 0, and Auto Scaling cancelled it
+("Could not scale to desired capacity because all remaining instances are protected from
+scale-in"). The instances had scale-in protection (ADR-0035), which only kvscale removes on
+the way down; this manual run had no kvscale. The author terminated the three instances
+(aws ec2 terminate-instances), the groups were deleted, and then the rest:
+velmakina-kv-app deleted. Afterwards: no instances, no Auto Scaling groups; stacks left
+velmakina-kv-network and velmakina-kv-artifacts (long-lived).
+The second 600 ops/s run was still going and ended with SSM status Failed, no summary: its
+client was deleted mid-run (nothing in it was needed; the join and leave are above).

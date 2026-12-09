@@ -6,13 +6,37 @@ info:
     Endpoints between the coordinator and the shards (ADR-0010, ADR-0013). Not part of the
     public contract (api/openapi.yaml): clients never call them, they can change with any
     release, and the shards' security group lets only the coordinator reach a shard
-    (ADR-0014). Shard registration has no authentication in M2: the coordinator's port is
-    reachable only from inside the VPC and the allowed client range. A separate admin port
-    and a persisted ring are M5's design (AI review §1.1).
+    (ADR-0014). The coordinator serves its two routes here (heartbeats, the set list) on a
+    port of their own, 8090, which only the replicas' security group reaches, apart from the
+    public API on 8080 (ADR-0040). Forgetting a set is the admin route
+    DELETE /v1/admin/shards/{id} in api/openapi.yaml.
+
+    Replicas also serve GET /health, /health/live, /health/ready and /version, with the
+    bodies documented in api/openapi.yaml (M5, spec health-endpoints).
+
+    Planned leader transfer (M5, ADR-0036; internal/shard/transfer.go), coordinator to
+    replica: POST /internal/v1/stepdown?epoch=&target=&wait_ms= (200 {lsn} once the target
+    has acknowledged the leader's last record and it committed; 409 if not in time, and the
+    leader keeps leading), POST /internal/v1/resume?epoch= (204), POST /internal/v1/epoch
+    with {epoch, leader, leaderAddress} (200 {epoch}). Heartbeat answers carry
+    "transferring": true while a transfer of the set runs.
+
+    Key migration (M5, ADR-0033; internal/shard/migrate.go), coordinator to a set's leader,
+    all POST with a JSON body carrying the ring change {id, before, after, vnodes}; 409 on a
+    replica that doesn't lead: /internal/v1/migrate/commit ({commit, epoch}),
+    /internal/v1/migrate/state ({target, upto, after, limit}: a page of the moving keys'
+    records as of the commit point), /internal/v1/migrate/tail ({target, from, limit}: the
+    committed records after "from" whose keys move to the target, and how far it scanned),
+    /internal/v1/migrate/freeze ({unfreeze}: a replicated freeze record, after which writes to
+    the moving keys get 409 "moved"), /internal/v1/migrate/purge ({which: away|in}),
+    /internal/v1/migrate/apply ({copies}: applied if newer, replicated; 400 for a key that
+    doesn't move to this set).
 
 servers:
+  - url: http://localhost:8090
+    description: coordinator, internal port (membership endpoints, ADR-0040)
   - url: http://localhost:8080
-    description: coordinator (membership endpoints) or a shard replica (key-value and log endpoints)
+    description: a shard replica (key-value and log endpoints)
 
 paths:
   # --- On the coordinator: replica sets ------------------------------------------------
@@ -60,21 +84,6 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/ShardStatus" }
-
-  /internal/v1/shards/{id}:
-    delete:
-      summary: Take a shard off the ring
-      description: >-
-        Its keys move to the next shards clockwise, without their data (no migration yet),
-        and its leader assignment is forgotten. Not permanent: if its replicas are still
-        running, their next heartbeat adds it back, so stop them first.
-      operationId: removeShard
-      tags: [coordinator]
-      parameters:
-        - { name: id, in: path, required: true, schema: { type: string } }
-      responses:
-        "204": { description: Removed }
-        "404": { $ref: "#/components/responses/NotFound" }
 
   # --- On a shard: key-value storage ----------------------------------------------------
   /internal/v1/kv/{key}:
@@ -225,9 +234,15 @@ components:
         leaderAddress: { type: string, description: empty until the leader has reported }
     ShardStatus:
       type: object
-      required: [id, epoch, leader, replicas, unavailable503, notCommitted504]
+      required: [id, state, base, serving, epoch, leader, replicas, unavailable503, notCommitted504]
       properties:
         id: { type: string }
+        state:
+          type: string
+          enum: [pending, active, leaving, retired]
+          description: M5 (ADR-0033). Only active and leaving sets are on the ring
+        base: { type: boolean, description: "One of the first expected sets: can't be removed" }
+        serving: { type: boolean, description: "M5: a confirmed live leader and a quorum of live replicas (a pending set can join)" }
         epoch: { type: integer }
         leader: { type: string }
         unavailable503: { type: integer, description: item requests for this shard answered 503 }

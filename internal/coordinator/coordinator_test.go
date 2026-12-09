@@ -27,7 +27,8 @@ type node struct {
 // cluster is a coordinator and n shards of 3 replicas each, running in-process and wired
 // like the deployment. Heartbeats are sent by beat(), not by timers, so tests control them.
 type cluster struct {
-	coord   *httptest.Server
+	coord   *httptest.Server // public API
+	inner   *httptest.Server // internal API: heartbeats and the set list (ADR-0040)
 	obj     *Coordinator
 	members *Membership
 	leaders *store.Store
@@ -75,6 +76,8 @@ func (c *cluster) startCoordinator(t *testing.T) {
 	c.obj = New(openStore(t), members, 2)
 	c.coord = httptest.NewServer(c.obj.Handler())
 	t.Cleanup(c.coord.Close)
+	c.inner = httptest.NewServer(c.obj.InternalHandler())
+	t.Cleanup(c.inner.Close)
 }
 
 func (c *cluster) startNode(t *testing.T, shardID, id string) *node {
@@ -110,7 +113,7 @@ func (c *cluster) beat(t *testing.T, ids ...string) {
 			n := c.nodes[id]
 			s := n.r.Status()
 			hb, _ := json.Marshal(shard.Heartbeat{Shard: n.shard, Replica: id, Address: n.srv.URL, Epoch: s.Epoch, Last: s.Last})
-			code, body := call(t, "POST", c.coord.URL+"/internal/v1/replicas", string(hb))
+			code, body := call(t, "POST", c.inner.URL+"/internal/v1/replicas", string(hb))
 			if code != 200 {
 				t.Fatalf("heartbeat %s = %d %s", id, code, body)
 			}
@@ -121,7 +124,8 @@ func (c *cluster) beat(t *testing.T, ids ...string) {
 	}
 }
 
-// others returns every replica of the cluster except the given one.
+// others returns every replica of the cluster except the given one, of every shard and
+// in map order: with more than one shard, filter by node.shard.
 func (c *cluster) others(except string) []string {
 	var ids []string
 	for id := range c.nodes {
@@ -281,10 +285,14 @@ func TestNotReadyUntilShardsRegister(t *testing.T) {
 	c.beat(t, "2a")            // one replica isn't a majority: no leader yet
 	code, body = call(t, "GET", url, "")
 	expect(t, code, body, 503)
-	c.beat(t, "2a", "2b") // 2c stays down: a majority, but the set waits one timeout for 2c
+	c.beat(t, "2a", "2b") // 2c stays down: a majority, but the set waits for 2c (ADR-0036)
 	code, body = call(t, "GET", url, "")
 	expect(t, code, body, 503)
-	c.later(20 * time.Second)
+	c.later(20 * time.Second) // one heartbeat timeout used to be enough; now it isn't
+	c.beat(t, "1a", "1b", "1c", "2a", "2b")
+	code, body = call(t, "GET", url, "")
+	expect(t, code, body, 503)
+	c.later(3*time.Minute + time.Second) // FirstLeaderWait passed
 	c.beat(t, "1a", "1b", "1c", "2a", "2b")
 	code, body = call(t, "GET", url, "")
 	expect(t, code, body, 404) // ready: the item just doesn't exist
@@ -450,12 +458,71 @@ func TestCoordinatorRestartKeepsLeader(t *testing.T) {
 	}
 }
 
+// The same spec, when the leader is alive: after a restart both followers report before the
+// leader (lab-like order: heartbeats every 5 s, in no particular order). Until a whole
+// timeout has passed without the leader, nothing is promoted; after it, the usual promotion.
+// Local failure test M3-L8 found it: shard-2 went from 2a/2 to 2b/3 across a restart.
+func TestCoordinatorRestartWaitsForTheLeader(t *testing.T) {
+	c := newCluster(t, 1, true)
+	before := c.members.Status()[0]
+	c.startCoordinator(t) // restart over the same leader store
+	c.beat(t, c.others(before.Leader)...)
+	c.members.CheckLeaders(context.Background())
+	if s := c.members.Status()[0]; s.Leader != before.Leader || s.Epoch != before.Epoch {
+		t.Fatalf("followers reported first after a restart: %s/%d, want %s/%d", s.Leader, s.Epoch, before.Leader, before.Epoch)
+	}
+	c.nodes[before.Leader].stop() // and now it really is gone
+	c.later(20 * time.Second)
+	c.beat(t, c.others(before.Leader)...)
+	c.members.CheckLeaders(context.Background())
+	if s := c.members.Status()[0]; s.Leader == before.Leader || s.Epoch != before.Epoch+1 {
+		t.Fatalf("leader silent for a whole timeout after the restart: %s/%d, want a promotion", s.Leader, s.Epoch)
+	}
+}
+
+// Spec shard-rebalancing "Base set can't leave": forgetting a set (the admin route since
+// ADR-0040) refuses a base set or any set on the ring (before M5 it dropped them without
+// moving their keys), and forgets a pending set.
 func TestExplicitRemove(t *testing.T) {
 	c := newCluster(t, 2, true)
-	code, body := call(t, "DELETE", c.coord.URL+"/internal/v1/shards/shard-2", "")
+	code, body := call(t, "DELETE", c.coord.URL+"/v1/admin/shards/shard-2", "")
+	expect(t, code, body, 409)
+	for _, id := range []string{"3a", "3b", "3c"} {
+		c.startNode(t, "shard-3", id)
+	}
+	c.beat(t, "3a", "3b", "3c")
+	code, body = call(t, "DELETE", c.coord.URL+"/v1/admin/shards/shard-3", "")
 	expect(t, code, body, 204)
-	code, body = call(t, "DELETE", c.coord.URL+"/internal/v1/shards/shard-2", "")
+	code, body = call(t, "DELETE", c.coord.URL+"/v1/admin/shards/shard-3", "")
 	expect(t, code, body, 404)
+}
+
+// Spec internal-api "Heartbeat on the public port" (ADR-0040): the public handler has no
+// internal route, and a heartbeat sent there changes nothing; the internal handler has no
+// public one.
+func TestInternalRoutesOnlyOnTheInternalPort(t *testing.T) {
+	c := newCluster(t, 2, true)
+	before := len(c.members.Status())
+	for _, r := range []struct{ method, path, body string }{
+		{"POST", "/internal/v1/replicas", `{"shard":"shard-9","replica":"9a","address":"http://x:1","epoch":0,"last":{"epoch":0,"lsn":0}}`},
+		{"GET", "/internal/v1/shards", ""},
+		{"DELETE", "/internal/v1/shards/shard-2", ""},
+	} {
+		if code, body := call(t, r.method, c.coord.URL+r.path, r.body); code != 404 {
+			t.Errorf("public port: %s %s = %d %s, want 404", r.method, r.path, code, body)
+		}
+	}
+	if after := len(c.members.Status()); after != before {
+		t.Fatalf("sets: %d before, %d after a heartbeat on the public port", before, after)
+	}
+	for _, path := range []string{"/v1/tables", "/v1/admin/cluster", "/health"} {
+		if code, _ := call(t, "GET", c.inner.URL+path, ""); code != 404 {
+			t.Errorf("internal port: GET %s = %d, want 404", path, code)
+		}
+	}
+	if code, _ := call(t, "GET", c.inner.URL+"/internal/v1/shards", ""); code != 200 {
+		t.Fatalf("internal port: set list = %d", code)
+	}
 }
 
 func TestHealth(t *testing.T) {
@@ -473,5 +540,54 @@ func TestHealthNotReady(t *testing.T) {
 	code, body := call(t, "GET", c.coord.URL+"/health", "")
 	if code != 503 || !strings.Contains(body, `"ready":false`) || !strings.Contains(body, `"status":"unavailable"`) {
 		t.Fatalf("health = %d %s; want 503 with ready false", code, body)
+	}
+}
+
+// Spec health-endpoints "Live while not ready", and the readiness reasons: shards missing,
+// then ready, then a set below a quorum of live replicas.
+func TestLivenessAndReadiness(t *testing.T) {
+	c := newCluster(t, 2, false)
+	code, body := call(t, "GET", c.coord.URL+"/health/live", "")
+	expect(t, code, body, 200)
+	code, body = call(t, "GET", c.coord.URL+"/health/ready", "")
+	expect(t, code, body, 503)
+	if !strings.Contains(body, `"reason":"0 of 2 shards registered"`) {
+		t.Fatalf("reason: %s", body)
+	}
+
+	c.beat(t)
+	code, body = call(t, "GET", c.coord.URL+"/health/ready", "")
+	expect(t, code, body, 200)
+
+	// 20 s later only 1a has reported: shard-1 has 1 live replica of the 2 a read needs.
+	c.later(20 * time.Second)
+	c.beat(t, "1a", "2a", "2b")
+	code, body = call(t, "GET", c.coord.URL+"/health/ready", "")
+	expect(t, code, body, 503)
+	if !strings.Contains(body, `shard-1: 1 live replicas, 2 needed`) {
+		t.Fatalf("reason: %s", body)
+	}
+}
+
+// Spec health-endpoints "Release check" and "No data or secrets in health answers".
+func TestVersionAndBuildInfo(t *testing.T) {
+	c := newCluster(t, 1, true)
+	code, body := call(t, "GET", c.coord.URL+"/version", "")
+	expect(t, code, body, 200)
+	if !strings.Contains(body, `"version":"dev"`) || !strings.Contains(body, `"role":"coordinator"`) {
+		t.Fatalf("/version: %s", body)
+	}
+	call(t, "POST", c.coord.URL+"/v1/tables", `{"name":"users","partitionKey":"userId"}`)
+	call(t, "PUT", c.coord.URL+"/v1/tables/users/items/secret-key", `{"v":"secret-value"}`)
+	for _, p := range []string{"/health", "/health/live", "/health/ready", "/version"} {
+		_, body := call(t, "GET", c.coord.URL+p, "")
+		if strings.Contains(body, "secret") {
+			t.Fatalf("%s leaks an item key or value: %s", p, body)
+		}
+	}
+	rec := httptest.NewRecorder()
+	c.obj.MetricsHandler().ServeHTTP(rec, httptest.NewRequest("GET", "/metrics", nil))
+	if !strings.Contains(rec.Body.String(), `kv_build_info{version="dev",role="coordinator"} 1`) {
+		t.Fatal("no kv_build_info for the coordinator")
 	}
 }
