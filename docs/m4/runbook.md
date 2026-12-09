@@ -168,6 +168,47 @@ out)? Then the matching alert above.
 of workload A in the AWS drill (ADR-0030): one per hour fits the SLO, a second breaks it.
 Check `kv_shard_leader_epoch`: if both leaders sit on one node, that node is the risk.
 
+## ClientThrottled (info, Bonus 1)
+
+**Means:** for 5 minutes more than 10% of one key's requests got 429, over 5 minutes and
+in the last minute too, at 1 request/s or more: a client sends more than its key's quota
+(ADR-0046, ADR-0052). The store is fine. The 429s are answered by the coordinator before
+any replica is asked, and the SLI and the budget alerts leave them out. A short burst
+doesn't fire it (the 1-minute window ends it).
+**Check, which client:** the alert's `principal` is the key's name; who holds that key is
+in `scripts/new-api-keys.sh` (`tenant-a`, `tenant-b`, `mcp`, `mcp-delete`). On the dashboard:
+- "Quota use per key": accepted requests against `kv_quota_rate`. Flat at the quota: the
+  client wants more than it may have.
+- "Client instances per key": more processes than you expect share the quota, each
+  getting a smaller share.
+- "Refused share of paced requests": near 0 means the clients that pace themselves
+  (`kvbench` in `auto`) are fine and the 429s come from one that doesn't pace.
+- Loki: `{container=~".*coordinator.*"} | json | msg="throttled"` gives one line per key
+  per 10 s with its `count`. A 429 has no request line of its own.
+
+**Do:**
+- **The client is wrong** (a loop, no pacing, retries without waiting): fix the client.
+  `kvbench` paces with `-p kv.ratelimit=auto`; every client should retry a 429 after
+  `retryAfterMs` plus jitter, at most a few times.
+- **The quota is too low:** raise it in the keys file. Every key with that name must carry
+  the same quota, or the whole file is refused. The new rate applies from the key's next
+  request, its tokens kept up to the new burst, with no restart. An invalid file is logged
+  ("api keys file invalid; keeping the loaded keys") and the old quotas stay.
+  - **Locally:** edit `secrets/api-keys.json` in place: `cp`, not `mv`, because the
+    coordinator's single-file mount keeps showing the old file after an `mv` until the
+    container restarts. The coordinator reloads within 5 s.
+    ```
+    jq '(.[] | select(.name=="tenant-a") | .quota) = {"rate":200,"burst":100}' \
+      secrets/api-keys.json > secrets/api-keys.json.new
+    cp secrets/api-keys.json.new secrets/api-keys.json && rm secrets/api-keys.json.new
+    ```
+  - **In AWS:** the same edit, then `make secrets` and `make rotate-keys` (AWS writes: in a
+    lab session, with the author's approval). The instance mounts the keys directory, so
+    `rotate-keys`' `mv` is fine there. The coordinator reloads within 5 s.
+  - **Check:** `kv_quota_rate{principal="tenant-a"}` shows the new rate. Deleting the
+    key's `quota` lifts the limit, and the key's bucket is dropped at the next minute's
+    sweep.
+
 ## Watchdog (info)
 
 **Means:** nothing is wrong: it always fires, and its hourly Telegram message shows the

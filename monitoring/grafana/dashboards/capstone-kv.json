@@ -1075,6 +1075,151 @@
         "overrides": []
       },
       "options": {}
+    },
+    {
+      "id": 26,
+      "type": "timeseries",
+      "title": "Quota use per key (Bonus 1)",
+      "description": "Requests per second each limited key gets through (all but its 429s), against its quota's rate (kv_quota_rate, ADR-0046). Accepted can pass the rate by the burst for a moment. Empty while no key has a quota.",
+      "gridPos": {
+        "x": 0,
+        "y": 82,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum by (principal) (rate(kv_requests_total{code!=\"429\"}[1m])) and on (principal) kv_quota_rate",
+          "legendFormat": "{{principal}} accepted",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "expr": "kv_quota_rate",
+          "legendFormat": "{{principal}} quota",
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 27,
+      "type": "timeseries",
+      "title": "429s per key (Bonus 1)",
+      "description": "Requests refused by each key's quota, per second (answered before routing, shard=\"\"). ClientThrottled fires when they are over 10% of a key's requests for 5 minutes (runbook: ClientThrottled).",
+      "gridPos": {
+        "x": 12,
+        "y": 82,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum by (principal) (rate(kv_requests_total{code=\"429\"}[1m]))",
+          "legendFormat": "{{principal}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 28,
+      "type": "timeseries",
+      "title": "Client instances per key (Bonus 1)",
+      "description": "Client processes (KV-Client-Instance) each limited key had in the last 10 s; requests without the header count as one (ADR-0047). kvbench in auto mode paces at 0.9 x rate / instances.",
+      "gridPos": {
+        "x": 0,
+        "y": 90,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "kv_quota_client_instances",
+          "legendFormat": "{{principal}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {}
+    },
+    {
+      "id": 29,
+      "type": "timeseries",
+      "title": "Refused share of paced requests (Bonus 1)",
+      "description": "Of the requests from clients that pace themselves (they send KV-Client-Instance), the share answered 429, per key (ADR-0052 decision 6). Near 0 when the pacing works; no alert of its own.",
+      "gridPos": {
+        "x": 12,
+        "y": 90,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "sum by (principal) (rate(kv_quota_paced_requests_total{refused=\"true\"}[1m])) / sum by (principal) (rate(kv_quota_paced_requests_total[1m]))",
+          "legendFormat": "{{principal}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {}
     }
   ]
 }

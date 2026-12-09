@@ -24,7 +24,7 @@
 ## 3. Keys file
 
 - [x] 3.1 `internal/auth`: `Key.Quota` (`rate`, `burst`) and its validation (rate in (0, 100000], burst in [1, 100000], keys with the same name carry the same quota or none) — tests: a file with `rate: 0` refused at `Load`; the same file at reload keeps the old keys; two `tenant-a` keys, one without a quota, refused; a file without quotas loads as before
-- [ ] 3.2 `scripts/new-api-keys.sh`: quotas for `mcp` and `mcp-delete` (20/s, burst 20); new keys `tenant-a` (read, write; 100/s, burst 50) and `tenant-b` (read, write; 400/s, burst 100); header comment updated; local keys remade with `FORCE=1`
+- [x] 3.2 `scripts/new-api-keys.sh`: quotas for `mcp` and `mcp-delete` (20/s, burst 20); new keys `tenant-a` (read, write; 100/s, burst 50) and `tenant-b` (read, write; 400/s, burst 100); header comment updated; local keys remade with `FORCE=1`
 
 ## 4. Coordinator
 
@@ -35,9 +35,9 @@
 
 ## 5. Monitoring
 
-- [ ] 5.1 `monitoring/rules.yml`: availability SLI, `kv:errors:ratio_rate*` and the budget alerts' traffic guard without `code=~"401|403|429"`; `shard!=""` on the p99 recording rules; `kv:throttled:ratio_rate5m` and `…_rate1m` by principal; `ClientThrottled` (info, both windows) — `promtool test rules` cases: ADR-0046's example (500/s at 20% 5xx plus 4,500/s of 429) fires `ErrorBudgetFastBurn`, and so does the same with 4,500/s of 401; 429s alone fire nothing but `ClientThrottled`; 500/s for 30 s on a 100/s key, then 90/s, doesn't fire it; existing cases still pass
+- [x] 5.1 `monitoring/rules.yml`: availability SLI, `kv:errors:ratio_rate*` and the budget alerts' traffic guard without `code=~"401|403|429"`; `shard!=""` on the p99 recording rules; `kv:throttled:ratio_rate5m` and `…_rate1m` by principal; `ClientThrottled` (info, both windows) — `promtool test rules` cases: ADR-0046's example (500/s at 20% 5xx plus 4,500/s of 429) fires `ErrorBudgetFastBurn`, and so does the same with 4,500/s of 401; 429s alone fire nothing but `ClientThrottled`; 500/s for 30 s on a 100/s key, then 90/s, doesn't fire it; existing cases still pass
 - [ ] 5.2 Dashboard "Quotas" row (accepted rate against `kv_quota_rate`, 429s/s, client instances, refused share of paced requests per key) — `scripts/grafana-check.py` passes
-- [ ] 5.3 Runbook entry `ClientThrottled` in `docs/m4/runbook.md`: what it means, how to see which client, how to raise a quota locally and in AWS
+- [x] 5.3 Runbook entry `ClientThrottled` in `docs/m4/runbook.md`: what it means, how to see which client, how to raise a quota locally and in AWS
 
 ## 6. Clients
 
