@@ -32,6 +32,18 @@ done
 KB=${KVBENCH:-$TMP/kvbench}   # KVBENCH: a kvbench already built, to reuse
 [ -x "$KB" ] || (cd bench && go build -o "$KB" .) || { echo "build kvbench failed"; exit 1; }
 echo "commit $V, output $OUT"
+# The disk can also fill during a run, not only between runs: macOS adds 1 GB swap files under
+# memory pressure, on the same disk (an L6 attempt went from 4.3 GB free to none in 10
+# minutes on 2026-12-09). Every 5 s: under 2 GB free, stop the kvbench processes and the script.
+MAIN=$$
+( while sleep 5; do
+    kill -0 "$MAIN" 2>/dev/null || exit 0
+    [ "$(df -k /System/Volumes/Data | awk 'NR==2 {print $4}')" -lt 2097152 ] || continue
+    echo "under 2 GB free on the disk during a run: stopping"
+    pkill -INT -f "$KB run"
+    kill "$MAIN"
+    exit 0
+  done ) &
 printf 'run\tsecs\tb_accepted_per_s\tb_429_share\ta_accepted_per_s\ta_429_share\tb_read_p99_ms\tb_update_p99_ms\tb_ops\tother_ops\tcoord_cores\tnote\n' > "$OUT/results.tsv"
 
 # --- helpers -----------------------------------------------------------------------------
@@ -147,7 +159,7 @@ run() { # name, secs, note: wait secs, stop everything, then a row for tenant-b'
   row "$name" "$secs" "$t" "$OUT/$name-b.txt" "$note"
 }
 B300=(-P bench/workloads/workloada -p target=300 -p threadcount=16)  # the well-behaved tenant
-# L3, L3b, L4 and L6's flood levels read only (workload C): a 429 costs the same for a read,
+# L3, L3b, L4 and L6 read only (workload C): a 429 costs the same for a read,
 # and the replicas' logs, which grow with every write and are never compacted, stop growing
 # (the Mac's disk filled once during these runs).
 WL=${WL:-bench/workloads/workloadc}
@@ -326,17 +338,24 @@ profile() { # seconds, file: a CPU profile of the coordinator through Prometheus
   docker exec capstone-kv-prometheus-1 wget -qO- "http://coordinator:9180/debug/pprof/profile?seconds=$1" > "$2"
 }
 
+# Reads only ($WL, workload C), like L3 and L4: workload B's 5% writes at about 4,000 ops/s
+# grew the replicas' logs while the disk was filling (2026-12-09). A read takes the same
+# authenticate-quota-scope path as a write, so the limiter's share is measured either way.
 l6() {
   echo "L6 the limiter's cost (coordinator on one CPU, GOMAXPROCS=1)"
   fresh_logs
   coord cpu1
-  start ops "$OUT/l6-noquota-b.txt" -P bench/workloads/workloadb -p threadcount=64
+  start ops "$OUT/l6-noquota-b.txt" -P "$WL" -p threadcount=64
   run l6-noquota 120 "ops key, no quota (b_ops)"
   quota ops 100000 100000   # far above the load: every request takes the limiter's path
-  start ops "$OUT/l6-quota-b.txt" -P bench/workloads/workloadb -p threadcount=64
-  sleep 45
+  start ops "$OUT/l6-quota-b.txt" -P "$WL" -p threadcount=64
+  run l6-quota 120 "ops key, quota 100000/s (b_ops)"
+  # The CPU profile gets a run of its own: profiling costs the one CPU too, so the two runs
+  # compared above stay unprofiled and equally long (an earlier version profiled a 45 s run).
+  start ops "$OUT/l6-prof-b.txt" -P "$WL" -p threadcount=64
+  sleep 15
   profile 30 "$OUT/l6-quota.pprof"
-  run l6-quota 45 "ops key, quota 100000/s (b_ops; profiled 30 s)"
+  stop
   quota ops none
   (go tool pprof -top -cum "$OUT/l6-quota.pprof" 2>/dev/null | head -8
    go tool pprof -top -cum "$OUT/l6-quota.pprof" 2>/dev/null | grep -E 'quota\.|\.admit|authorize') > "$OUT/l6-quota-pprof.txt"

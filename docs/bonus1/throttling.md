@@ -156,7 +156,7 @@ inverse of the total calls per second, not the time one call takes.
   coordinator, the profile put `quota.*` at 0.28%, ten times the estimate but still far below
   1% (part 2, below).
 
-## Local runs (tasks 7.1–7.4)
+## Local runs (tasks 7.1–7.6)
 
 **Setup.** The local cluster runs this branch at `9aba7ee` (Docker Desktop on the same Mac:
 a coordinator, not CPU-limited, and three replica sets of three replicas).
@@ -179,7 +179,11 @@ passes 0.15 s, and the stalled runs were repeated. To save disk, L3 and L3b read
 (workload C): a 429 costs the same for a read, and the replicas' logs, which are never
 compacted, stopped growing. The disk guard stopped the script at the start of L4 and again
 during L6. The first stop left two `kvbench` processes running on tenant-b's key (a bug in
-the script, fixed since), and they distorted L4 and L6: see those sections.
+the script, fixed since), and they distorted that attempt at L4 and L6 (`l4-l6-first/`).
+Both were rerun in the evening with more free disk: L4 clean, L6 read-only, until the disk
+filled once more (see L6). The script now also checks the disk every 5 seconds during a run,
+not only between runs: macOS adds 1 GB swap files on the same disk under memory pressure, so
+free space can fall by gigabytes within minutes.
 
 ### L0: calibration (`l0/`)
 
@@ -229,6 +233,15 @@ Against the pass column:
 - The first two L2 attempts (`l2-l5/`, and the run with the quota in `l2-rerun/`) are not
   used: the leaders stalled in them. In the second, the leaders' write p99 was 6–12 ms for
   7 minutes, then 0.2–0.24 s on every shard at once, at an unchanged 400 requests/s.
+
+The dashboard's quota panels during the 10-minute run with the quota (15:29–15:39 UTC,
+1-minute rates). tenant-a's accepted rate lies on its 100/s quota, while its 429s run at about
+125/s. tenant-b stays at its 300/s with no refusals, except for one minute at 15:33, when
+16 of its requests a second were refused: the catch-up burst described above.
+
+![Quota use per key during L2 with the quota](evidence/screenshots/l2-quota-use.png)
+
+![429s per key during L2 with the quota](evidence/screenshots/l2-429s.png)
 
 ### L5: a quota raised without a restart (`l2-l5/l5-series.tsv`)
 
@@ -289,60 +302,89 @@ its quarter (about 90/s), and the 210/s that the small processes don't use is lo
 coordination the key's whole quota is used, at the cost of a third of the requests being
 refused and retried. The small processes are refused too, although they ask for only 20/s.
 
-### L4: instances join and leave (`l4-l6/`)
+### L4: instances join and leave (`l4/`)
 
-`auto` processes on tenant-b, reads only: two for 2 minutes, two more for 3 minutes, then
-back to two. **Not the planned 2 → 4 → 2.** Two `kvbench` processes left over from the
-earlier stopped attempt (same key, `auto`) ran through the whole run. So the coordinator
-saw 4 → 6 → 4 instances:
+Rerun on 2026-12-09, 17:44–17:51 UTC, after the first attempt was distorted (two
+`kvbench` processes left over from a stopped run counted 4 → 6 → 4). `auto` processes on
+tenant-b (400/s, burst 100), 16 threads each at a go-ycsb `target` of 200, reads only: two
+for 2 minutes, two more for 3 minutes, then back to two, 420 s in all.
 
-| Seconds into the run | `kv_quota_client_instances` | tenant-b accepted (10 s rate) | 429s |
-| ---: | ---: | ---: | ---: |
-| 0–120 | 4 | 358.9–360.1/s | 0 |
-| 135 (two joined at 120) | 6 | 344.5/s | 0 |
-| 150–300 | 6 | 360.0–360.1/s | 0 |
-| 315 (two left at about 300) | 4 | 240.1/s | 0 |
-| 330–420 | 4 | 359.9–360.3/s | 0 |
+| Design's pass column | Measured | |
+| --- | --- | --- |
+| `kv_quota_client_instances` 2 → 4 → 2 | 2 → 4 → 2 | pass |
+| The drop within 11 s | The coordinator counts an ID out after 10 s of silence (unit-tested). Prometheus, scraping every 5 s, showed 2 about 15 s after the two processes stopped. | pass (by the 5 s scrape's resolution) |
+| 429s < 1% over the run | 24 of about 150,000 (0.016%), all at the join, all retried successfully | pass |
+| Accepted ≈ 360/s except within 10 s of a join or leave | 355.5/s over the run; 358–362/s in every 5-second sample except the two below | pass |
 
-What it shows regardless of the extra two:
+The two exceptions, both from the design:
 
-- **The count follows joins and leaves within one 15-second sample.** A leave is visible
-  within the spec's 11 s, since a silent ID drops out after 10 s and the count is at most
-  1 s old.
-- **The key stays at 0.9 of its quota** (357.0/s over the run), with **no 429** at a join
-  or a leave.
-- **After a leave the rate dips for a few seconds.** That is the 240/s sample, while the
-  remaining processes still pace for 6 instances; then they speed up. The dip follows from
-  the design: the count is conservative on a leave and keeps silent IDs for 10 s.
+- **At the join** (17:46:00) the count was 4 within a second. The 10 s accepted rate reached
+  380/s in the next sample, and all 24 429s fell in the same 5 seconds, spread over all four
+  processes (7, 4, 6 and 7 by their throttling lines). The likely reading: the new processes
+  start with full limiter buckets, and each old one paces for two instances until its next
+  answer brings the new count, so for a moment the key gets more than its rate. Not
+  measured more finely than Prometheus' 5-second samples.
+- **After the leave** (about 17:49:01) the two remaining processes kept pacing for four
+  instances at 90/s each until the count dropped. The accepted rate fell to 180/s for about
+  10 s, then went back to 360/s. A leave costs throughput for the 10 s the count waits, never
+  429s.
 
-### L6, part 2: the limiter's cost on a coordinator with one CPU (`l4-l6/`)
+The read p99 in `kvbench` (180 ms) is waiting for the client's own limiter, not the store:
+each process asks for 200 ops/s and is paced at 180 or 90, so go-ycsb's schedule falls
+behind and every operation waits for its token.
+
+![Client instances per key during L4](evidence/screenshots/l4-instances.png)
+
+![Quota use per key during L4: tenant-b accepted against its 400/s quota](evidence/screenshots/l4-quota-use.png)
+
+The Grafana panels use 1-minute rates, so the leave's 10-second dip shows as a shallower,
+wider one (about 320/s for a minute). The 429s per key panel shows nothing: this run's 24
+429s were the first for tenant-b since the coordinator restarted, and `rate()` cannot
+count the first value of a new series.
+
+### L6, part 2: the limiter's cost on a coordinator with one CPU (`l6/`, `l4-l6-first/`)
 
 The coordinator recreated with `cpus: 1` and `GOMAXPROCS=1` (Bonus 3's override), so that
-it saturates first. Workload B (95% reads), 64 threads, unpaced, on the `ops` key: first
-with no quota, then with a quota of 100,000/s, so every request takes the limiter's path. A
-30-second CPU profile was taken during the second run.
+it saturates first. 64 threads, unpaced, on the `ops` key: first with no quota, then with a
+quota of 100,000/s, so every request takes the limiter's path, 120 s each; then a separate
+run for a 30-second CPU profile. Two attempts:
 
-- **The limiter is 0.28% of the coordinator's CPU** (`quota.(*Limiter).Allow`, cumulative).
-  The whole quota step (`admit`: the limiter, the three headers and the paced-requests
-  counter) is **1.02%**. For comparison, checking the key is 0.63% (`auth.Hash` and the
-  lookup). That is below the 1% that design.md sets for trying `sync.Map` instead of the
-  read-locked map, so that change is not needed. It is about ten times part 1's estimate
-  of 0.03%, for two reasons. First, a request here costs about 150 µs of CPU (one CPU at
-  about 6,800 ops/s), not the 600 µs the estimate took from M5. Second, `Allow` took about
-  0.4 µs of it, about six times the micro-benchmark's 70 ns: in a busy process its map and
-  locks are no longer in the CPU's cache.
-- **The throughput comparison is not usable:** 6,817 ops/s without the quota against
-  5,433 with it. The two leftover tenant-b processes also ran during both runs. The second
-  run lasted 45 s instead of 120 s, was profiled for 30 of them, and its coordinator used
-  0.75 of its CPU against 1.00 in the first. So the 20% difference is not the limiter's: at
-  0.28% of the CPU it could cost at most about 0.3% of the throughput.
-- **Not run:** the 429 flood at rising rates (coordinator CPU per 1,000 429s/s, and the rate
-  at which tenant-b's p99 moves). The disk guard stopped the script first.
+| Attempt | Workload | No quota | Quota 100,000/s | Difference |
+| --- | --- | ---: | ---: | ---: |
+| First (`l4-l6-first/`), 2026-12-09 afternoon | B (95% reads) | 6,817 ops/s, 1.00 CPU | 5,433 ops/s, 0.75 CPU (45 s, profiled) | −20% |
+| Rerun (`l6/`), 18:00 UTC | C (reads only) | 7,375 ops/s, 1.00 CPU, read p99 16.5 ms | 6,384 ops/s, 0.93 CPU, read p99 29.0 ms | −13% |
+
+**What the profiles show.** In the first attempt's profile, taken under full load,
+**the limiter is 0.28% of the coordinator's CPU** (`quota.(*Limiter).Allow`, cumulative).
+The whole quota step (`admit`: the limiter, the three headers and the paced-requests
+counter) is **1.02%**. For comparison, checking the key is 0.63% (`auth.Hash` and the
+lookup). The rerun's profile agrees: `Allow` is 0.20%, `admit` 0.66% and the key check 0.59%.
+But its load had fallen to 1,500–2,800 requests/s by then (see below), so the first profile
+is the one to quote.
+
+- **Against the design's 1% threshold for trying `sync.Map`:** the limiter's 0.2–0.3% is
+  below it, so that change is not needed. It is about ten times part 1's estimate of 0.03%,
+  for two reasons. First, a request here costs about 150 µs of CPU (one CPU at about
+  6,800 ops/s), not the 600 µs the estimate took from M5. Second, `Allow` took about 0.4 µs
+  of it, about six times the micro-benchmark's 70 ns: in a busy process, its map and locks
+  are no longer in the CPU's cache.
+- **The throughput difference is the Mac, not the limiter.** At 0.2–0.3% of the CPU the
+  limiter can cost at most about 0.3% of the throughput. Yet both attempts lost 13–20% in
+  their second run, and in both the coordinator used less than its CPU during that run (0.75
+  and 0.93): it was waiting, not working. The Mac was the bottleneck. Swap use rose from 3.2
+  to 3.6 GB during the rerun, and the free disk from 4.6 GB to under 2 GB. That is why the
+  watchdog stopped the profile run after 45 s, with load at 1,500–2,800 requests/s. The
+  read p99 doubling (16.5 → 29.0 ms) belongs to the same host, not to a 0.3% CPU cost. Back-
+  to-back runs on this laptop cannot resolve an effect this small; A2 measures it on the
+  t3.medium coordinator in AWS.
+- **Not run locally:** the 429 flood at rising rates (coordinator CPU per 1,000 429s/s, and
+  the 429 rate at which tenant-b's p99 moves). Both attempts were stopped first. It moves to
+  the AWS session with A2.
 
 ### What is left of group 7
 
-- Clean reruns of L4 (the planned 2 → 4 → 2; task 7.4 stays open for it), and of L6's
-  throughput comparison and flood levels, need about 20
-  minutes of load and more free disk than the Mac had.
-- The dashboard screenshots asked for in 7.5 are not taken.
-- A2 in AWS, if the lab session has time, would measure L6 on the t3.medium coordinator.
+- **L6 on AWS (A2, task 8.3):** the throughput with and without the limiter, and the 429
+  flood levels, on the t3.medium coordinator. The local CPU profile already answers the
+  design's question about `sync.Map`.
+- Everything else in group 7 is measured: L0, L2 (with its check run), L3, L3b, L4, L5 and
+  L6's profile, with the dashboard screenshots above.

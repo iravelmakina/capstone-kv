@@ -1,0 +1,48 @@
+Using request distribution 'zipfian' a keyrange of [0 100000]
+***************** properties *****************
+"writeallfields"="true"
+"updateproportion"="0"
+"table"="usertable"
+"recordcount"="100000"
+"operationcount"="100000000"
+"command"="run"
+"fieldlength"="100"
+"readallfields"="true"
+"fieldcount"="10"
+"insertorder"="hashed"
+"kv.url"="http://localhost:8080"
+"workload"="core"
+"requestdistribution"="zipfian"
+"dotransactions"="true"
+"insertproportion"="0"
+"scanproportion"="0"
+"readproportion"="1"
+"threadcount"="64"
+**********************************************
+READ   - Takes(s): 10.0, Count: 27948, OPS: 2795.0, Avg(us): 22639, Min(us): 723, Max(us): 1371135, 50th(us): 9919, 90th(us): 22079, 95th(us): 51903, 99th(us): 370687, 99.9th(us): 1368063, 99.99th(us): 1369087
+TOTAL  - Takes(s): 10.0, Count: 27948, OPS: 2794.9, Avg(us): 22639, Min(us): 723, Max(us): 1371135, 50th(us): 9919, 90th(us): 22079, 95th(us): 51903, 99th(us): 370687, 99.9th(us): 1368063, 99.99th(us): 1369087
+2026/12/09 19:02:04 request failed (1): GET http://localhost:8080/v1/tables/usertable/items/user6339451777834498728: status 503 {"error":"shard shard-3: 1 of 2 replicas answered"}
+2026/12/09 19:02:04 request failed (2): GET http://localhost:8080/v1/tables/usertable/items/user6252174743827585445: status 503 {"error":"shard shard-3: 1 of 2 replicas answered"}
+2026/12/09 19:02:04 request failed (3): GET http://localhost:8080/v1/tables/usertable/items/user6249405074036689611: status 503 {"error":"shard shard-3: 1 of 2 replicas answered"}
+2026/12/09 19:02:04 request failed (4): GET http://localhost:8080/v1/tables/usertable/items/user6227452224872180960: status 503 {"error":"shard shard-3: 1 of 2 replicas answered"}
+2026/12/09 19:02:04 request failed (5): GET http://localhost:8080/v1/tables/usertable/items/user6197655459753528835: status 503 {"error":"shard shard-3: 1 of 2 replicas answered"}
+2026/12/09 19:02:04 request failed (6): GET http://localhost:8080/v1/tables/usertable/items/user6885254847487470883: status 503 {"error":"shard shard-3: 1 of 2 replicas answered"}
+2026/12/09 19:02:04 request failed (7): GET http://localhost:8080/v1/tables/usertable/items/user6812346231435180573: status 503 {"error":"shard shard-3: 1 of 2 replicas answered"}
+2026/12/09 19:02:04 request failed (8): GET http://localhost:8080/v1/tables/usertable/items/user6113759424002796702: status 503 {"error":"shard shard-3: 1 of 2 replicas answered"}
+2026/12/09 19:02:04 request failed (9): GET http://localhost:8080/v1/tables/usertable/items/user6891617721278603365: status 503 {"error":"shard shard-3: 1 of 2 replicas answered"}
+2026/12/09 19:02:04 request failed (10): GET http://localhost:8080/v1/tables/usertable/items/user6205332249940184237: status 503 {"error":"shard shard-3: 1 of 2 replicas answered"}
+READ   - Takes(s): 20.0, Count: 46926, OPS: 2346.5, Avg(us): 22893, Min(us): 440, Max(us): 3022847, 50th(us): 9511, 90th(us): 19183, 95th(us): 39231, 99th(us): 252159, 99.9th(us): 3016703, 99.99th(us): 3020799
+READ_ERROR - Takes(s): 5.6, Count: 7688, OPS: 1367.0, Avg(us): 26682, Min(us): 3874, Max(us): 3053567, 50th(us): 17199, 90th(us): 24591, 95th(us): 28863, 99th(us): 82047, 99.9th(us): 1070079, 99.99th(us): 3051519
+TOTAL  - Takes(s): 20.0, Count: 46926, OPS: 2346.5, Avg(us): 22893, Min(us): 440, Max(us): 3022847, 50th(us): 9511, 90th(us): 19183, 95th(us): 39231, 99th(us): 252159, 99.9th(us): 3016703, 99.99th(us): 3020799
+READ   - Takes(s): 30.0, Count: 63448, OPS: 2115.0, Avg(us): 22939, Min(us): 440, Max(us): 3022847, 50th(us): 9847, 90th(us): 22399, 95th(us): 37951, 99th(us): 222847, 99.9th(us): 1822719, 99.99th(us): 3020799
+READ_ERROR - Takes(s): 15.6, Count: 8442, OPS: 540.3, Avg(us): 27956, Min(us): 218, Max(us): 3053567, 50th(us): 16975, 90th(us): 25183, 95th(us): 31519, 99th(us): 336383, 99.9th(us): 1070079, 99.99th(us): 3051519
+TOTAL  - Takes(s): 30.0, Count: 63448, OPS: 2115.0, Avg(us): 22939, Min(us): 440, Max(us): 3022847, 50th(us): 9847, 90th(us): 22399, 95th(us): 37951, 99th(us): 222847, 99.9th(us): 1822719, 99.99th(us): 3020799
+READ   - Takes(s): 40.0, Count: 72159, OPS: 1804.0, Avg(us): 22623, Min(us): 440, Max(us): 3022847, 50th(us): 10319, 90th(us): 25151, 95th(us): 41023, 99th(us): 210303, 99.9th(us): 1818623, 99.99th(us): 3020799
+READ_ERROR - Takes(s): 25.6, Count: 8583, OPS: 335.0, Avg(us): 108017, Min(us): 218, Max(us): 10043391, 50th(us): 17071, 90th(us): 26095, 95th(us): 43327, 99th(us): 1058815, 99.9th(us): 10010623, 99.99th(us): 10035199
+TOTAL  - Takes(s): 40.0, Count: 72159, OPS: 1804.0, Avg(us): 22623, Min(us): 440, Max(us): 3022847, 50th(us): 10319, 90th(us): 25151, 95th(us): 41023, 99th(us): 210303, 99.9th(us): 1818623, 99.99th(us): 3020799
+**********************************************
+run finished, takes 45.413s
+READ   - Takes(s): 45.4, Count: 97982, OPS: 2157.7, Avg(us): 20186, Min(us): 440, Max(us): 3022847, 50th(us): 10607, 90th(us): 23871, 95th(us): 35647, 99th(us): 148991, 99.9th(us): 1369087, 99.99th(us): 3020799
+READ_ERROR - Takes(s): 31.0, Count: 8647, OPS: 278.6, Avg(us): 107330, Min(us): 218, Max(us): 10043391, 50th(us): 17039, 90th(us): 26111, 95th(us): 42847, 99th(us): 1058815, 99.9th(us): 10010623, 99.99th(us): 10035199
+TOTAL  - Takes(s): 45.4, Count: 97982, OPS: 2157.7, Avg(us): 20186, Min(us): 440, Max(us): 3022847, 50th(us): 10607, 90th(us): 23871, 95th(us): 35647, 99th(us): 148991, 99.9th(us): 1369087, 99.99th(us): 3020799
+throttling: 429s 0, retries 0, failed after 3 retries 0, waited 0s, last pace off

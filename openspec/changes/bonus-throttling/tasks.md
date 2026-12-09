@@ -50,9 +50,9 @@
 - [x] 7.1 `make test`, `promtool test rules` and `make local-up` with the new keys; smoke test passes
 - [x] 7.2 L0 calibration: `kvbench` `off` with the `ops` key, threads raised until `tenant-b`'s p99 visibly worsens; L2 noisy neighbour: that flooder on `tenant-a` for 10 min while `kvbench` runs workload A on `tenant-b` at 300 ops/s; the same with `tenant-a`'s quota removed; and `tenant-b` alone — accepted rates, 429 shares, `tenant-b`'s p99 in all three, `ClientThrottled` firing for `tenant-a` only
 - [x] 7.3 L3 horizontal client: 4 `kvbench` processes on `tenant-b`, 16 threads and `target=200` each, 3 min per mode (`off`, `100`, `200`, `auto`), then `auto` with 96 threads; L3b: one process at `target=400` and three at 20, `auto` and `off` — accepted rate, 429 share, utilisation, time waited per mode
-- [ ] 7.4 L4 instances 2 → 4 → 2 in `auto`; L5 `tenant-a`'s rate 100 → 200 while L2 runs — `kv_quota_client_instances` and accepted rate over time from Prometheus
+- [x] 7.4 L4 instances 2 → 4 → 2 in `auto`; L5 `tenant-a`'s rate 100 → 200 while L2 runs — `kv_quota_client_instances` and accepted rate over time from Prometheus
 - [ ] 7.6 L6 limiter cost: `BenchmarkAllow`; workload B near the coordinator's saturation with the `ops` key and with a key whose quota is above the load (maximum throughput), pprof during the second (`quota.*` share); `tenant-a` flooded with 429s at rising rates (coordinator CPU per 1,000 429s/s, the rate at which `tenant-b`'s p99 moves)
-- [ ] 7.5 `docs/bonus1/throttling.md` (local section): the algorithm comparison in short, each run's numbers against the design's pass column, dashboard screenshots, what didn't match and why; raw output in `docs/bonus1/evidence/local.txt`
+- [x] 7.5 `docs/bonus1/throttling.md` (local section): the algorithm comparison in short, each run's numbers against the design's pass column, dashboard screenshots, what didn't match and why; raw output in `docs/bonus1/evidence/local.txt`
 
 ## 8. AWS lab session (run by the author)
 
