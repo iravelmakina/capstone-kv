@@ -196,10 +196,10 @@ func (r Report) BarMet() bool {
 // runEval asks every question repeats times, one run after another with pause between
 // them, prints one line per run and the summary, and returns the report. A run that ends in
 // an API error is reported as an error and not graded.
-func runEval(ctx context.Context, m GeminiModel, model string, qs []Question, open Session, versions map[string]string,
-	repeats int, pause time.Duration, sleep func(time.Duration), out io.Writer) Report {
+func runEval(ctx context.Context, m GeminiModel, model, store string, qs []Question, open Session, versions map[string]string,
+	repeats int, pause time.Duration, sleep func(time.Duration), save func(*Run), out io.Writer) Report {
 	rep := Report{PerQuestion: map[string][2]int{}}
-	first := true
+	first, stamp := true, time.Now().UTC().Format("20060102-150405")
 	for _, q := range qs {
 		for i := 1; i <= repeats; i++ {
 			if !first && pause > 0 {
@@ -209,7 +209,7 @@ func runEval(ctx context.Context, m GeminiModel, model string, qs []Question, op
 			rep.Runs++
 			status, why := "fail", ""
 			tb, closeFn, err := open(ctx)
-			run := &Run{ID: fmt.Sprintf("eval-%s-%d", q.ID, i), Question: q.Question}
+			run := &Run{ID: fmt.Sprintf("eval-%s-%s-%d", stamp, q.ID, i), Question: q.Question, Started: time.Now().UTC(), Store: store}
 			if err == nil {
 				err = ask(ctx, m, tb, model, q.Question, run, sleep)
 				if err == nil {
@@ -241,6 +241,12 @@ func runEval(ctx context.Context, m GeminiModel, model string, qs []Question, op
 				}
 			}
 			rep.PerQuestion[q.ID] = pq
+			if err != nil {
+				run.Outcome, run.Error = "error", err.Error()
+			}
+			if save != nil {
+				save(run)
+			}
 			fmt.Fprintf(out, "%-5s %-22s run %d  %s\n", status, q.ID, i, esc(why, true))
 		}
 	}

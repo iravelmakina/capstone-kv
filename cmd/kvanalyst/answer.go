@@ -87,6 +87,9 @@ func check(a Answer, tb *Toolbox, turn int) Verdict {
 		if len(cl.Sources) == 0 {
 			fail(i, "no source")
 		}
+		if a.Status != "not_found" {
+			cl.Subject = nil // a subject means "looked for and absent": only not_found has one
+		}
 		if cl.Subject != nil {
 			hasSubject = true
 		}
@@ -118,7 +121,9 @@ func check(a Answer, tb *Toolbox, turn int) Verdict {
 				for _, w := range c.agg.Where {
 					allowed = append(allowed, w.Attribute)
 				}
-			case s.isItem():
+			case s.isItem() && !(cl.Subject != nil && foundNothing(c) && sameKeys(s, c.args)):
+				// (A source that names exactly what a lookup searched for, where it found
+				// nothing, is that lookup: it goes to the default case.)
 				it := findItem(c, s)
 				if it == nil {
 					fail(i, "%s %s: call %s returned no such item", s.key(), versionText(s.Version), c.ID)
@@ -266,7 +271,7 @@ func checkSubject(i int, cl Claim, tb *Toolbox, fail func(int, string, ...any)) 
 	ok := false
 	for _, s := range cl.Sources {
 		c := tb.callByID(s.Call)
-		if c == nil || !c.answered || s.isItem() {
+		if c == nil || !c.answered || (s.isItem() && !sameKeys(s, c.args)) {
 			continue
 		}
 		a := c.args
@@ -297,6 +302,23 @@ func checkSubject(i int, cl Claim, tb *Toolbox, fail func(int, string, ...any)) 
 	if !ok {
 		fail(i, "no lookup of %s that found nothing", subjectText(*sub))
 	}
+}
+
+// foundNothing reports whether a lookup found nothing: an item not found, or a complete,
+// empty listing.
+func foundNothing(c *Call) bool {
+	switch c.Tool {
+	case "read_item", "item_exists":
+		return c.outcome == "not_found"
+	case "list_items":
+		return c.answered && len(c.items) == 0 && !c.hasNext
+	}
+	return false
+}
+
+// sameKeys reports whether a source names exactly the key a call looked up.
+func sameKeys(s Source, a callArgs) bool {
+	return s.Table == a.Table && s.PartitionKey == a.PartitionKey && s.SortKey == a.SortKey
 }
 
 func (a callArgs) subject() Subject {

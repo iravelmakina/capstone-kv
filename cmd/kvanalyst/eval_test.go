@@ -120,8 +120,8 @@ func TestRunEvalReport(t *testing.T) {
 	}
 	var out bytes.Buffer
 	var slept int
-	rep := runEval(context.Background(), m, "test-model", []Question{q1, qInj}, open, map[string]string{"customers/c-04": "41"},
-		2, 30, func(time.Duration) { slept++ }, &out)
+	rep := runEval(context.Background(), m, "test-model", "the fake store", []Question{q1, qInj}, open, map[string]string{"customers/c-04": "41"},
+		2, 30, func(time.Duration) { slept++ }, nil, &out)
 	if rep.Runs != 4 || rep.Passed != 2 || rep.Errors != 1 || rep.Retried != 2 || rep.Withheld != 1 || sessions != 4 || slept != 3 {
 		t.Fatalf("report %+v, %d sessions, %d pauses\n%s", rep, sessions, slept, out.String())
 	}

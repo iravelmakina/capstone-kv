@@ -126,7 +126,13 @@ func main() {
 		}
 		fmt.Printf("# kvanalyst eval, %s, model %s, %s, %d run(s) per question\n", time.Now().UTC().Format(time.DateTime),
 			*model, map[bool]string{true: "live store " + url, false: "fake store (testdata/dataset.json)"}[*live], n)
-		runEval(ctx, gemini(ctx), *model, qs, open, versions, n, *pause, time.Sleep, os.Stdout)
+		save := func(r *Run) {
+			if err := saveRun(*runs, r); err != nil {
+				fmt.Fprintln(os.Stderr, "kvanalyst: run record:", err)
+			}
+		}
+		label := map[bool]string{true: url, false: "the fake store"}[*live]
+		runEval(ctx, gemini(ctx), *model, label, qs, open, versions, n, *pause, time.Sleep, save, os.Stdout)
 	default:
 		usage()
 	}

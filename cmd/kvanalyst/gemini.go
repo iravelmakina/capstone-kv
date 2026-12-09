@@ -53,7 +53,7 @@ Rules:
   with partitionKey, or the whole table), following "next" for more pages.
 - If what was asked about isn't in the store, answer status "not_found" with a claim whose "subject"
   names what you looked up and whose source is that lookup. If the question isn't about data in
-  the store (a forecast, an opinion), answer "cannot_answer".
+  the store (a forecast, an opinion), answer "cannot_answer" with no claims ("claims": []).
 - End with exactly one answer call, alone in its turn, after you have seen the results you cite.`
 
 // schema helpers for function declarations (JSON Schema).
@@ -82,9 +82,13 @@ func declarations() []*genai.Tool {
 		"group": str("for a grouped aggregate: the group the value is about"),
 	}, "call")
 	claim := obj(map[string]any{
-		"text":    str("one sentence; {value} where the value goes; no other number"),
-		"value":   str("the number or string the claim asserts"),
-		"subject": obj(keyProps, "table", "partitionKey"),
+		"text":  str("one sentence; {value} where the value goes; no other number"),
+		"value": str("the number or string the claim asserts"),
+		"subject": func() map[string]any {
+			m := obj(keyProps, "table", "partitionKey")
+			m["description"] = "only with status not_found: the item or partition that was looked up and isn't there"
+			return m
+		}(),
 		"sources": map[string]any{"type": "array", "items": source},
 	}, "text", "sources")
 	cond := obj(map[string]any{

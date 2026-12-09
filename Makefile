@@ -408,12 +408,14 @@ _ops-models:
 # the ops agent: GEMINI_API_KEY, else secrets/gemini.key) and the analyst key, both passed by
 # environment, and analyst/runs for its run records. Only tables holding the _synthetic
 # marker are served (make analyst-seed writes it with the demo data, task 5). COORD as above.
+# (cp, not mv, rewrites api-keys.json in place: the coordinator's single-file mount keeps
+# showing the old file after an mv until the container restarts; seen in Bonus 2's task 5.4.)
 analyst-key:     ## Bonus 2: add the analyst's read-only key to secrets/ (if missing)
 	@test -s secrets/analyst.key && echo "secrets/analyst.key exists" || { \
 	  umask 077; v=$$(openssl rand -hex 32); printf '%s' "$$v" > secrets/analyst.key; \
 	  h=$$(printf '%s' "$$v" | openssl dgst -sha256 -r | cut -d' ' -f1); \
 	  jq --arg h "$$h" '. + [{"name":"analyst","sha256":$$h,"scopes":["read"]}]' secrets/api-keys.json > secrets/api-keys.json.new; \
-	  mv secrets/api-keys.json.new secrets/api-keys.json; chmod 644 secrets/api-keys.json; \
+	  cp secrets/api-keys.json.new secrets/api-keys.json && rm -f secrets/api-keys.json.new; chmod 644 secrets/api-keys.json; \
 	  echo "added key analyst (read scope); the local coordinator reloads it within 5 s"; }
 
 analyst-image:
@@ -429,11 +431,13 @@ analyst-seed:    ## Bonus 2: write the analyst's demo data and markers into the 
 # the container, behind the real kvmcp; LIVE=1 runs each once against the seeded local
 # cluster with the analyst key; ONLY=id,id reruns some. Calls Gemini (free tier).
 analyst-eval: analyst-image ## Bonus 2: the analyst's evaluation ([LIVE=1] [ONLY=ids] [MODEL=...]; calls the model)
+	@mkdir -p analyst/runs
 	@$(MAKE) -s _analyst-eval PROVIDER=gemini
 
 _analyst-eval:
 	@$(OPS_MODEL_KEY); $(if $(LIVE),export KV_ANALYST_KEY="$$(cat secrets/analyst.key)";,) \
 	  docker run --rm --add-host=host.docker.internal:host-gateway -e GEMINI_API_KEY $(if $(LIVE),-e KV_ANALYST_KEY,) \
+	  -v "$(CURDIR)/analyst/runs:/work/analyst/runs" \
 	  kvanalyst:local eval --kvmcp /kvmcp --dataset /testdata/dataset.json --questions /testdata/eval.json \
 	  $(if $(LIVE),--live --store $(subst localhost,host.docker.internal,$(COORD)),) \
 	  $(if $(MODEL),--model $(MODEL),) $(if $(ONLY),--only $(ONLY),)

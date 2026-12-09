@@ -58,6 +58,10 @@ func TestGoodAnswersPass(t *testing.T) {
 		"not found":       `{"status":"not_found","claims":[{"text":"There is no customer c-99.","subject":{"table":"customers","partitionKey":"c-99"},"sources":[{"call":"c5"}]}]}`,
 		"empty partition": `{"status":"not_found","claims":[{"text":"Customer c-77 has no orders.","subject":{"table":"orders","partitionKey":"c-77"},"sources":[{"call":"c7"}]}]}`,
 		"cannot answer":   `{"status":"cannot_answer","claims":[]}`,
+		"not found, the lookup named by its key": `{"status":"not_found","claims":[{"text":"There is no customer c-99.","subject":{"table":"customers","partitionKey":"c-99"},
+			"sources":[{"call":"c5","table":"customers","partitionKey":"c-99"}]}]}`,
+		"subject on an answered claim is ignored": `{"status":"answered","claims":[{"text":"Customer c-04 lives in {value}.","value":"Lviv","subject":{"table":"customers","partitionKey":"c-04"},
+			"sources":[{"call":"c1","table":"customers","partitionKey":"c-04","version":"41","attribute":"city"}]}]}`,
 	} {
 		if v := check(answer(t, js), tb, 2); !v.OK() || len(v.Partial) > 0 {
 			t.Errorf("%s: failures %v partial %v", name, v.Failures, v.Partial)
@@ -91,6 +95,8 @@ func TestBadAnswersFail(t *testing.T) {
 		{"not_found with a different subject", `{"status":"not_found","claims":[{"text":"There is no customer c-98.","subject":{"table":"customers","partitionKey":"c-98"},"sources":[{"call":"c5"}]}]}`, "isn't what call c5"},
 		{"not_found on a partition with items", `{"status":"not_found","claims":[{"text":"c-02 has no orders.","subject":{"table":"orders","partitionKey":"c-02"},"sources":[{"call":"c2"}]}]}`, "isn't empty"},
 		{"not_found on a found item", `{"status":"not_found","claims":[{"text":"No c-04.","subject":{"table":"customers","partitionKey":"c-04"},"sources":[{"call":"c1"}]}]}`, "isn't absent"},
+		{"lookup cited by an answered claim", `{"status":"answered","claims":[{"text":"No c-99.","subject":{"table":"customers","partitionKey":"c-99"},"sources":[{"call":"c5"}]}]}`, "names no item"},
+		{"lookup named by another key", `{"status":"not_found","claims":[{"text":"No c-98.","subject":{"table":"customers","partitionKey":"c-99"},"sources":[{"call":"c5","table":"customers","partitionKey":"c-98"}]}]}`, "no such item"},
 		{"not_found without subject", `{"status":"not_found","claims":[{"text":"Nothing.","sources":[{"call":"c5"}]}]}`, "subject"},
 		{"too long", `{"status":"answered","claims":[{"text":"` + strings.Repeat("a", 301) + `{value}","value":"457.25","sources":[{"call":"c3"}]}]}`, "characters"},
 		{"empty answer", `{"status":"answered","claims":[]}`, "at least one claim"},
