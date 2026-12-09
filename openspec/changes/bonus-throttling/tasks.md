@@ -56,9 +56,9 @@
 
 ## 8. AWS lab session (run by the author)
 
-- [ ] 8.1 `aws sts get-caller-identity --profile academy`; `make release`; `make secrets` with the new keys file and `make rotate-keys` (or a fresh `make up-app MONITORING=true BENCH=true`); smoke passes
-- [ ] 8.2 A1: L2 and L3 (`auto` and `off`) from the bench client instance
-- [ ] 8.3 A2 (optional, if the session has time): L6's workload B part on the t3.medium coordinator
+- [ ] 8.1 `aws sts get-caller-identity --profile academy`; `make release`; `make quota-key`, then `make secrets` with the new keys file (it also uploads the `tenant-a`, `tenant-b` and `quota-big` key values for the bench client) and `make rotate-keys` (or a fresh `make up-app MONITORING=true BENCH=true`); smoke passes
+- [ ] 8.2 A1: L2 and L3 (`auto` and `off`) from the bench client instance: `make bench-aws BENCH_SCRIPT=throttle-aws.sh`, rows from the monitor's Prometheus with `scripts/throttle-rows.py`. No quota changes in the session: L2's unlimited neighbour is the `ops` key (no quota), as in L0
+- [ ] 8.3 A2: L6's maximum throughput with and without the limiter (workload B; `ops` against `quota-big`, then `ops` again for the order's effect) and the 429 floods at rising rates, on the t3.medium coordinator. Not optional any more: the local runs could not measure them (the Mac's disk and swap; the author's decision on 2026-12-09, «L6 в AWS»); with 7.6's other parts done locally, 7.6 is ticked when this is
 - [ ] 8.4 `make down-app`; evidence in `docs/bonus1/evidence/aws-session.txt` (account IDs as `<ACCOUNT_ID>`); cost of the session in `docs/bonus1/throttling.md`
 
 ## 9. Wrap-up
