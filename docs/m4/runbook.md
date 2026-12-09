@@ -185,6 +185,10 @@ in `scripts/new-api-keys.sh` (`tenant-a`, `tenant-b`, `mcp`, `mcp-delete`). On t
   (`kvbench` in `auto`) are fine and the 429s come from one that doesn't pace.
 - Loki: `{container=~".*coordinator.*"} | json | msg="throttled"` gives one line per key
   per 10 s with its `count`. A 429 has no request line of its own.
+- "Token wait p99 per key": the time admitted requests of the key waited for a token, up
+  to 25 ms. It is kept out of the latency SLI and the latency alerts (ADR-0054), so a client
+  at its quota can see that much more than the shard latency panels show. A request that
+  waited has `quota_wait_ms` on its log line; its `duration_ms` is the whole time.
 
 **Do:**
 - **The client is wrong** (a loop, no pacing, retries without waiting): fix the client.

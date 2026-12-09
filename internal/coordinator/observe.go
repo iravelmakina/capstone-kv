@@ -24,12 +24,13 @@ import (
 // observe for the metrics and the log line (ADR-0025, ADR-0029).
 type reqInfo struct {
 	id        string
-	principal string   // the API key's name; "-" before authentication
-	shard     string   // the shard the item belongs to, once routed
-	keyHash   string   // a hash of the storage key, never the key itself
-	replicas  []string // reads: "1a=2.1ms" per replica asked
-	cache     string   // reads: hit, miss or bypass (Bonus 3, ADR-0049)
-	throttled bool     // answered 429 by the key's quota: no log line of its own (ADR-0046)
+	principal string        // the API key's name; "-" before authentication
+	shard     string        // the shard the item belongs to, once routed
+	keyHash   string        // a hash of the storage key, never the key itself
+	replicas  []string      // reads: "1a=2.1ms" per replica asked
+	cache     string        // reads: hit, miss or bypass (Bonus 3, ADR-0049)
+	throttled bool          // answered 429 by the key's quota: no log line of its own (ADR-0046)
+	quotaWait time.Duration // time slept for the key's next token (ADR-0052); not in the latency SLI (ADR-0054)
 }
 
 type infoKey struct{}
@@ -57,7 +58,12 @@ type coordMetrics struct {
 
 	// Quotas (Bonus 1, ADR-0052 decision 6): requests that named their client instance.
 	paced *metrics.CounterVec // kv_quota_paced_requests_total{principal,refused}
+	// The time admitted requests waited for a token, kept out of latency (ADR-0054).
+	quotaWait *metrics.HistogramVec // kv_quota_wait_seconds{principal}
 }
+
+// quotaWaitBuckets cover ADR-0052's bound of 25 ms, plus a little for oversleeping.
+var quotaWaitBuckets = []float64{0.001, 0.002, 0.005, 0.01, 0.015, 0.02, 0.025, 0.03}
 
 func newCoordMetrics(m *Membership) *coordMetrics {
 	reg := metrics.New()
@@ -78,6 +84,9 @@ func newCoordMetrics(m *Membership) *coordMetrics {
 		paced: reg.Counter("kv_quota_paced_requests_total",
 			"Requests of limited keys that carried KV-Client-Instance (clients that pace themselves), by key name and whether refused.",
 			"principal", "refused"),
+		quotaWait: reg.Histogram("kv_quota_wait_seconds",
+			"Time admitted requests of limited keys waited in the coordinator for their token (ADR-0052), by key name; not part of kv_request_duration_seconds (ADR-0054).",
+			quotaWaitBuckets, "principal"),
 	}
 	reg.GaugeFunc("kv_replica_up", "1 if the replica has sent a heartbeat within the timeout.",
 		[]string{"shard", "replica", "node"}, func() []metrics.Sample {
@@ -335,7 +344,9 @@ func scopeOf(op, method string) string {
 // observe wraps a public route: it gives the request an ID (returned to the client),
 // checks its API key, quota and scope, and afterwards counts it, records its latency and
 // logs one JSON line about it, naming the key (never its value). A 429 from the key's quota
-// is counted and timed but not logged on its own line: RunQuotas logs them per key.
+// is counted and timed but not logged on its own line: RunQuotas logs them per key. The
+// latency recorded leaves out any wait for the key's next token (ADR-0054): that wait is
+// in kv_quota_wait_seconds and in the log line, whose duration_ms stays the whole time.
 func (c *Coordinator) observe(op func(*http.Request) string, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -349,9 +360,12 @@ func (c *Coordinator) observe(op func(*http.Request) string, h http.HandlerFunc)
 
 		code, took := rec.Code(), time.Since(start)
 		c.metrics.requests.With(name, strconv.Itoa(code), ri.shard, ri.principal).Inc()
-		c.metrics.latency.With(name, ri.shard).Observe(took.Seconds())
+		c.metrics.latency.With(name, ri.shard).Observe((took - ri.quotaWait).Seconds())
 		attrs := []any{"request_id", ri.id, "principal", ri.principal, "op", name, "status", code,
 			"duration_ms", float64(took.Microseconds()) / 1000}
+		if ri.quotaWait > 0 {
+			attrs = append(attrs, "quota_wait_ms", float64(ri.quotaWait.Microseconds())/1000)
+		}
 		if ri.shard != "" {
 			attrs = append(attrs, "shard", ri.shard, "key_hash", ri.keyHash)
 		}
@@ -394,9 +408,9 @@ func (c *Coordinator) authorize(w http.ResponseWriter, r *http.Request, ri *reqI
 
 // admit takes one token from the key's quota (ADR-0046, ADR-0052). A key without a quota
 // always goes on, and its answers carry no quota headers. Every answer to a limited key
-// carries them, refused or not. A token due within 25 ms is waited for here, and the wait
-// counts in the request's latency; a token further away gets a 429, before any replica is
-// asked.
+// carries them, refused or not. A token due within 25 ms is waited for here; the time
+// actually slept goes to kv_quota_wait_seconds and ri.quotaWait, not to the latency SLI
+// (ADR-0054). A token further away gets a 429, before any replica is asked.
 func (c *Coordinator) admit(w http.ResponseWriter, r *http.Request, ri *reqInfo, key auth.Key) bool {
 	d := c.limiter.Allow(key.Name, key.Quota, r.Header.Get(HeaderClientInstance))
 	if !d.Limited {
@@ -421,11 +435,14 @@ func (c *Coordinator) admit(w http.ResponseWriter, r *http.Request, ri *reqInfo,
 		return false
 	}
 	if d.Delay > 0 {
+		slept := time.Now()
 		if c.sleep != nil {
 			c.sleep(d.Delay)
 		} else {
 			time.Sleep(d.Delay)
 		}
+		ri.quotaWait = time.Since(slept)
+		c.metrics.quotaWait.With(key.Name).Observe(ri.quotaWait.Seconds())
 	}
 	return true
 }

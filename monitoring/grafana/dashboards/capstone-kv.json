@@ -1220,6 +1220,40 @@
         "overrides": []
       },
       "options": {}
+    },
+    {
+      "id": 30,
+      "type": "timeseries",
+      "title": "Token wait p99 per key (Bonus 1)",
+      "description": "p99 of the time admitted requests waited in the coordinator for their key's next token (at most 25 ms, ADR-0052). Not part of the request latency SLI (ADR-0054): a client at its quota sees up to this much more than the shard latency panels (runbook: ClientThrottled).",
+      "gridPos": {
+        "x": 0,
+        "y": 98,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.99, sum by (principal, le) (rate(kv_quota_wait_seconds_bucket[5m])))",
+          "legendFormat": "{{principal}}",
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {}
     }
   ]
 }
