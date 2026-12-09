@@ -53,7 +53,7 @@
 ## 4. Observability
 
 - [x] 4.1 Metrics `kv_cache_requests_total{result}`, `kv_cache_fills_skipped_total{reason}`, `kv_cache_evictions_total{reason}`, `kv_cache_bytes`, `kv_cache_entries`. Metrics test
-- [ ] 4.2 Grafana "Cache" row: hit ratio, bytes and entries, evictions by reason, skipped fills by reason; `make grafana-check` passes locally
+- [x] 4.2 Grafana "Cache" row: hit ratio, bytes and entries, evictions by reason, skipped fills by reason; `make grafana-check` passes locally
 - [x] 4.3 Runbook entry: what a falling hit ratio or rising skipped fills mean, and that hot keys can stay readable while their set has no quorum
 
 ## 5. Contract
@@ -63,7 +63,7 @@
 ## 6. Local measurement
 
 - [x] 6.1 Before any run, write the prediction into `docs/bonus3/benchmark.md` (design, "Measurement method"), dated
-- [ ] 6.2 `scripts/cache-bench.sh` and a Compose override that limits the coordinator to 1 CPU:
+- [x] 6.2 `scripts/cache-bench.sh` and a Compose override that limits the coordinator to 1 CPU (done with deviations, listed in `docs/bonus3/benchmark.md`, "Method": sweeps in 1-minute runs once or twice; the hot-key stampede measured as the coalesced share of misses, since Loki refuses a per-key top-k and there is no coalescing-off flag):
   - workloads C and D (new `bench/workloads/workloadc`, `workloadd`), B, A, uniform B, and B with 64 KiB values;
   - primary metric: coordinator CPU-seconds per 1,000 reads; hit and miss latency apart;
   - one bracketing run of B with the coordinator and Alloy in the same 1-CPU cpuset;
@@ -72,10 +72,10 @@
   - each run with the cache off and on, 3 runs each;
   - Prometheus numbers as in the design;
   - raw output under `bench-results/`.
-- [ ] 6.3 Cold-start run and warm-transfer run: hit ratio and throughput per 10 s after a coordinator restart, and around a planned leader transfer, under B
-- [ ] 6.3a End-to-end staleness checker (design, "When the cache hurts"), run during a planned transfer and a follower stop: zero reads older than an acknowledged write
-- [ ] 6.4 Failure test from the design (followers stopped, writes after restart, a planned transfer), output saved under `docs/bonus3/evidence/`
-- [ ] 6.5 `docs/bonus3/benchmark.md`: results against the prediction, the "when the cache hurts" table filled with the measured numbers, the comparison with DAX, and the note on sampling log lines. If the mutex shows up in pprof, shard it (design) and rerun B
+- [x] 6.3 Cold-start run and warm-transfer run: hit ratio and throughput per 10 s after a coordinator restart, and around a planned leader transfer, under B
+- [x] 6.3a End-to-end staleness checker (design, "When the cache hurts"), run during a planned transfer and a follower stop: zero reads older than an acknowledged write
+- [x] 6.4 Failure test from the design (followers stopped, writes after restart, a planned transfer), output saved under `docs/bonus3/evidence/`
+- [x] 6.5 `docs/bonus3/benchmark.md`: results against the prediction, the "when the cache hurts" table filled with the measured numbers, the comparison with DAX, and the note on sampling log lines. If the mutex shows up in pprof, shard it (design) and rerun B (it doesn't: all `sync.Mutex` locking is 0.8% of the profile)
 
 ## 7. AWS (only with the author's approval)
 

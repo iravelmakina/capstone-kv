@@ -1,0 +1,57 @@
+== [S] stalecheck under transfers and a stopped follower (22:37:44 UTC)
+   [22:37:54] coordinator: cache 64 MB, TTL 30s
+Traceback (most recent call last):
+  File "<string>", line 1, in <module>
+    import json,sys; print([s['leader'] for s in json.load(sys.stdin) if s['id']=='shard-1'][0])
+                                                 ~~~~~~~~~^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.6/Frameworks/Python.framework/Versions/3.14/lib/python3.14/json/__init__.py", line 298, in load
+    return loads(fp.read(),
+        cls=cls, object_hook=object_hook,
+        parse_float=parse_float, parse_int=parse_int,
+        parse_constant=parse_constant, object_pairs_hook=object_pairs_hook, **kw)
+  File "/opt/homebrew/Cellar/python@3.14/3.14.6/Frameworks/Python.framework/Versions/3.14/lib/python3.14/json/__init__.py", line 352, in loads
+    return _default_decoder.decode(s)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.6/Frameworks/Python.framework/Versions/3.14/lib/python3.14/json/decoder.py", line 345, in decode
+    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
+               ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
+  File "/opt/homebrew/Cellar/python@3.14/3.14.6/Frameworks/Python.framework/Versions/3.14/lib/python3.14/json/decoder.py", line 363, in raw_decode
+    raise JSONDecodeError("Expecting value", s, err.value) from None
+json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+   [22:43:25] transfer shard-1: 1a -> 1a: 409
+   [22:43:56] stop follower 2c of shard-2
+   [22:44:36] start 2c
+   [22:44:56] transfer shard-2: 2b -> 2a: 200
+   writes by status: 0×3416 200×43486
+   reads by status: 0×5977 200×425316 404×17
+   reads by status and X-KV-Cache: map[0 :5977 200 hit:194334 200 miss:230982 404 miss:17]
+   reads 431310, hits 194334 (45.1%), stale 0
+   => PASS no stale read under transfers and a stopped follower
+
+== [F] the design's failure test (22:44:56 UTC)
+   [22:45:06] coordinator: cache 64 MB, TTL 5m
+   100 keys written and read: 100 answer from the cache
+   => PASS warm: 100/100 hits
+   [22:45:08] stop both followers of shard-1: 1b 1c 
+   keys on shard-1 (no-cache read 503): 28
+   their cached reads: 28 of 28 answer 200 hit
+   => PASS cached keys of a set without quorum still answer (200 hit)
+   an uncached key: 404 miss (503 if it is on shard-1, else 404)
+   write k2 during the outage: 504 ; then its read: 503 bypass
+   => PASS a 504 write takes its key out of the cache (bypass)
+   [22:45:14] start 1b 1c 
+   followers back, every key rewritten: 99 of 100 read the new value (miss, then hit)
+   => FAIL rewrites after the outage: 99/100
+   [22:45:26] transfer shard-2: 2a -> 2b: 200
+   after the transfer of shard-2: 35 miss (its keys), 64 hit (other sets); read again: 99 hit
+   => FAIL transfer: 35 miss, then 99/100 hit
+   [22:45:35] coordinator: cache 0 MB, TTL 30s
+
+== summary
+   PASS no stale read under transfers and a stopped follower
+   PASS warm: 100/100 hits
+   PASS cached keys of a set without quorum still answer (200 hit)
+   PASS a 504 write takes its key out of the cache (bypass)
+   FAIL rewrites after the outage: 99/100
+   FAIL transfer: 35 miss, then 99/100 hit
+   log: docs/bonus3/evidence/failure-tests-20261208T223740Z.txt
