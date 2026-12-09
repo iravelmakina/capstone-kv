@@ -171,3 +171,29 @@ requests. Scale-in 13 minutes after the load stopped (leave 02:15:27, forget 02:
   stays open; a warm-up before joining is what an ADR would weigh.
 - **Join took 2 min 42 s** (sessions 2–3: 1 min 54 s to 2 min 10 s), on a lab that had just
   been started.
+
+## Load generator check (added after M5, from Bonus 3)
+
+> Added by Claude Code on 2026-12-09, at the author's request, after Bonus 3's benchmark
+> found the problem on a laptop.
+
+**The problem.** go-ycsb v1.0.3's core workload seeds each client thread's random source
+with `time.Now().UnixNano()` when the thread starts, and the threads start together.
+Threads that read the clock in the same tick get the same seed, so they pick the same keys
+in the same order.
+
+**Where it shows.** It depends on the clock:
+
+- macOS (microsecond clock): 64 threads got 12–26 distinct seeds in 5 tries.
+- Linux, in a container on the same Mac: 96 threads got 96 distinct seeds in 9 of 10
+  tries, and 91 in one (10 threads in pairs).
+
+**This document.** Every run here used the benchmark client in AWS, on Amazon Linux 2023
+(ADR-0017). At most a few pairs of threads mirrored each other. Without a cache, a
+mirrored pair only puts two concurrent reads or writes on the same key and changes no
+total, so the numbers here stand.
+
+**The fix.** kvbench now runs the threads' `InitThread` one at a time, each after the
+clock has passed the previous one (`bench/main.go`, test `TestDistinctSeeds`). The fix is
+on branch `bonus-cache` (Bonus 3), where a read cache made the effect large; it is not on
+this branch.
