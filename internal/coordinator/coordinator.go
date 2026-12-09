@@ -23,6 +23,7 @@ import (
 
 	"github.com/iravelmakina/capstone-kv/internal/auth"
 	"github.com/iravelmakina/capstone-kv/internal/buildinfo"
+	"github.com/iravelmakina/capstone-kv/internal/cache"
 	"github.com/iravelmakina/capstone-kv/internal/health"
 	"github.com/iravelmakina/capstone-kv/internal/httpx"
 	"github.com/iravelmakina/capstone-kv/internal/ring"
@@ -53,6 +54,11 @@ type Coordinator struct {
 	r       int          // replicas each read asks (R, ADR-0021)
 	metrics *coordMetrics
 	keys    *auth.Keyring // nil: no API keys required (tests and local runs without keys)
+	cache   *cache.Cache  // nil: the read cache is off, reads as in M5 (ADR-0049)
+
+	// afterAsk, if set (tests only), runs between a read's replica answers and its cache
+	// fill, so race tests can slip a write in between (ADR-0050 decision 6).
+	afterAsk func()
 }
 
 // New builds a coordinator. tables persists the registry; members tracks the replica
@@ -243,9 +249,9 @@ func (c *Coordinator) item(w http.ResponseWriter, r *http.Request) {
 	ri := info(r)
 	ri.keyHash = strconv.FormatUint(xxhash.Sum64String(storageKey), 16)
 	if r.Method == http.MethodPut || r.Method == http.MethodDelete {
-		c.write(w, ri, r.Header, r.Method, routing, path, body)
+		c.write(w, ri, r.Header, r.Method, routing, path, body, storageKey)
 	} else {
-		c.read(w, ri, r.Method, routing, path)
+		c.read(w, ri, r.Method, routing, path, storageKey, noCache(r))
 	}
 }
 
@@ -255,8 +261,13 @@ func (c *Coordinator) item(w http.ResponseWriter, r *http.Request) {
 // the leader refused with 409 (stepping down, or the key frozen as "moved") waits for the
 // holds too and goes once more to whoever owns and leads then: the refused write was never
 // appended, so sending it again can't apply it twice.
-func (c *Coordinator) write(w http.ResponseWriter, ri *reqInfo, in http.Header, method string, routing []byte, path string, body []byte) {
+//
+// With the read cache on, the key's cached answer is dropped before the first attempt and
+// the write's outcome is recorded before the client is answered (ADR-0050, ADR-0051).
+func (c *Coordinator) write(w http.ResponseWriter, ri *reqInfo, in http.Header, method string, routing []byte, path string, body []byte, key string) {
 	ctx := context.Background()
+	end := c.beginWrite(key)
+	defer end(cache.Uncertain, 0) // only if a path below didn't record the outcome
 	var resp *http.Response
 	var id string
 	for attempt := 0; ; attempt++ {
@@ -274,6 +285,7 @@ func (c *Coordinator) write(w http.ResponseWriter, ri *reqInfo, in http.Header, 
 			ri.shard = id
 		}
 		if !ok {
+			end(cache.Certain, 0) // decided before sending: nothing was written
 			c.fail(w, id, http.StatusServiceUnavailable, "shard "+id+" has no live leader")
 			return
 		}
@@ -288,6 +300,7 @@ func (c *Coordinator) write(w http.ResponseWriter, ri *reqInfo, in http.Header, 
 		resp, err = c.client.Do(req)
 		if err != nil {
 			// Alive by heartbeat but not answering: same honest answer, try later.
+			end(cache.Uncertain, 0)
 			c.fail(w, id, http.StatusServiceUnavailable, "leader of "+id+" did not answer")
 			return
 		}
@@ -306,6 +319,7 @@ func (c *Coordinator) write(w http.ResponseWriter, ri *reqInfo, in http.Header, 
 	}
 	defer resp.Body.Close()
 	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+	end(writeOutcome(resp))
 	for _, h := range versionResponseHeaders { // the write's stamp, superseded, version
 		if v := resp.Header.Get(h); v != "" {
 			w.Header().Set(h, v)
@@ -339,12 +353,71 @@ var (
 	versionResponseHeaders = []string{shard.HeaderStamp, shard.HeaderSuperseded, "ETag"}
 )
 
-// read asks R live replicas of the shard (rotating, ADR-0021) and returns the answer
-// with the newest version; a tombstone or "never had it" is 404. A replica that doesn't
-// answer is replaced by the next live one; fewer than R answers is 503.
-func (c *Coordinator) read(w http.ResponseWriter, ri *reqInfo, method string, routing []byte, path string) {
-	id, addrs := c.members.ReadTargets(routing)
+// read answers a GET or HEAD from the read cache when it can (ADR-0049, ADR-0051) and
+// otherwise from a quorum of the key's replicas, offering that answer to the cache.
+func (c *Coordinator) read(w http.ResponseWriter, ri *reqInfo, method string, routing []byte, path, key string, noCache bool) {
+	id, epoch, addrs := c.members.ReadPlan(routing)
 	ri.shard = id
+	result := cache.Bypass
+	var ans cache.Answer
+	if c.cache != nil && !noCache {
+		ans, result = c.cache.Get(key, id, epoch, time.Now())
+	}
+	c.mark(w, ri, result)
+	switch result {
+	case cache.Hit:
+		c.answerRead(w, method, ans)
+		return
+	case cache.Bypass:
+		if ans, ok := c.quorum(w, ri, method, id, path, addrs); ok {
+			c.answerRead(w, method, ans)
+		}
+		return
+	}
+
+	// A miss. Concurrent GET misses on a key share one replica read (ADR-0051 decision 4);
+	// a write's end detaches the shared read, so a read that starts after an ack never
+	// gets an answer from before it.
+	start := c.cache.Seq()
+	if method == http.MethodGet {
+		f, lead := c.cache.Join(key)
+		if !lead {
+			if ans, ok := f.Wait(); ok {
+				c.answerRead(w, method, ans)
+				return
+			}
+			// The shared read failed: read on our own, below.
+		} else {
+			ans, ok := c.quorum(w, ri, method, id, path, addrs)
+			c.cache.Land(key, f, ans, ok)
+			if ok {
+				c.fill(key, start, id, epoch, ans, method)
+				c.answerRead(w, method, ans)
+			}
+			return
+		}
+	}
+	if ans, ok := c.quorum(w, ri, method, id, path, addrs); ok {
+		c.fill(key, start, id, epoch, ans, method)
+		c.answerRead(w, method, ans)
+	}
+}
+
+// fill offers a read's answer to the cache and counts a refused fill.
+func (c *Coordinator) fill(key string, start uint64, id string, epoch uint64, ans cache.Answer, method string) {
+	if c.afterAsk != nil {
+		c.afterAsk()
+	}
+	if why := c.cache.Fill(key, start, id, epoch, ans, method == http.MethodHead, time.Now()); why != cache.SkipNone {
+		c.metrics.cacheSkipped.With(why).Inc()
+	}
+}
+
+// quorum asks R live replicas of the shard (rotating, ADR-0021) and returns the answer
+// with the newest version; a tombstone or "never had it" is not found. A replica that
+// doesn't answer is replaced by the next live one; fewer than R answers is 503, written
+// here, and ok is false.
+func (c *Coordinator) quorum(w http.ResponseWriter, ri *reqInfo, method, id, path string, addrs []string) (cache.Answer, bool) {
 	var answers []answer
 	for len(answers) < c.r && len(addrs) > 0 {
 		n := min(c.r-len(answers), len(addrs))
@@ -375,7 +448,7 @@ func (c *Coordinator) read(w http.ResponseWriter, ri *reqInfo, method string, ro
 	if len(answers) < c.r {
 		c.fail(w, id, http.StatusServiceUnavailable,
 			fmt.Sprintf("shard %s: %d of %d replicas answered", id, len(answers), c.r))
-		return
+		return cache.Answer{}, false
 	}
 	newest := answers[0]
 	for _, a := range answers[1:] {
@@ -383,22 +456,79 @@ func (c *Coordinator) read(w http.ResponseWriter, ri *reqInfo, method string, ro
 			newest = a
 		}
 	}
+	stamp, _ := strconv.ParseUint(newest.stamp, 10, 64)
+	return cache.Answer{Found: newest.found, Stamp: stamp, Body: newest.body}, true
+}
+
+// mark tells the client, the log line and the metrics where a read's answer comes from;
+// set before the answer, so an error answer carries it too.
+func (c *Coordinator) mark(w http.ResponseWriter, ri *reqInfo, result cache.Result) {
+	ri.cache = result.String()
+	if c.cache != nil {
+		c.metrics.cacheRequests.With(ri.cache).Inc()
+	}
+	w.Header().Set(HeaderCache, ri.cache)
+}
+
+// answerRead writes a read's answer: the same bytes whether it came from the replicas or
+// the cache.
+func (c *Coordinator) answerRead(w http.ResponseWriter, method string, a cache.Answer) {
 	switch {
-	case !newest.found && method == http.MethodHead:
+	case !a.Found && method == http.MethodHead:
 		w.WriteHeader(http.StatusNotFound)
-	case !newest.found:
+	case !a.Found:
 		httpx.WriteError(w, http.StatusNotFound, "item not found")
 	default:
 		w.Header().Set("Content-Type", "application/json")
-		if newest.stamp != "" {
-			w.Header().Set(shard.HeaderStamp, newest.stamp)
-			w.Header().Set("ETag", `"`+newest.stamp+`"`)
+		if a.Stamp != 0 {
+			s := strconv.FormatUint(a.Stamp, 10)
+			w.Header().Set(shard.HeaderStamp, s)
+			w.Header().Set("ETag", `"`+s+`"`)
 		}
 		w.WriteHeader(http.StatusOK)
 		if method == http.MethodGet {
-			w.Write(newest.body)
+			w.Write(a.Body)
 		}
 	}
+}
+
+// HeaderCache tells the client where a read's answer came from: hit, miss or bypass.
+const HeaderCache = "X-KV-Cache"
+
+// noCache: the client asked to skip the cache, like DAX's strongly consistent read.
+func noCache(r *http.Request) bool {
+	return strings.Contains(strings.ToLower(r.Header.Get("Cache-Control")), "no-cache")
+}
+
+// beginWrite drops key's cached answer before a write and returns the function that
+// records its outcome; the first call counts, later ones do nothing. With the cache off
+// both do nothing.
+func (c *Coordinator) beginWrite(key string) func(cache.Outcome, uint64) {
+	if c.cache == nil {
+		return func(cache.Outcome, uint64) {}
+	}
+	c.cache.BeginWrite(key)
+	ended := false
+	return func(o cache.Outcome, stamp uint64) {
+		if !ended {
+			ended = true
+			c.cache.EndWrite(key, o, stamp, time.Now())
+		}
+	}
+}
+
+// writeOutcome classifies a leader's answer to a write (ADR-0051 decision 3): certain only
+// when the client is told for sure whether it applied, uncertain otherwise. The stamp is
+// kept only for an applied write.
+func writeOutcome(resp *http.Response) (cache.Outcome, uint64) {
+	switch resp.StatusCode {
+	case http.StatusOK, http.StatusNoContent:
+		stamp, _ := strconv.ParseUint(resp.Header.Get(shard.HeaderStamp), 10, 64)
+		return cache.Certain, stamp
+	case http.StatusBadRequest, http.StatusNotFound, http.StatusPreconditionFailed:
+		return cache.Certain, 0
+	}
+	return cache.Uncertain, 0
 }
 
 // ask reads one replica; nil means it didn't give a usable answer.

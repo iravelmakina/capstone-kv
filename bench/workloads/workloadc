@@ -1,0 +1,8 @@
+# Workload C, "read only": 100% reads, zipfian (YCSB's workloadc). Bonus 3: the cache's
+# best case, no invalidations.
+operationcount=1000000
+readproportion=1
+updateproportion=0
+scanproportion=0
+insertproportion=0
+requestdistribution=zipfian

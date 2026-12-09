@@ -358,6 +358,14 @@ components:
         504). The write then loses to any newer write to the key (last-write-wins). A
         stamp more than 5 s ahead of the leader's clock is refused with 400.
       schema: { type: string, pattern: "^[0-9]+$" }
+    CacheControl:
+      name: Cache-Control
+      in: header
+      required: false
+      description: >-
+        `no-cache`: read from the replicas, not from the coordinator's read cache, and
+        don't store the answer in it (like DynamoDB DAX's strongly consistent read).
+      schema: { type: string }
     IfMatch:
       name: If-Match
       in: header
@@ -381,6 +389,13 @@ components:
     Superseded:
       description: "`true` when the write lost to a newer write to the key and was not stored"
       schema: { type: string, enum: ["true"] }
+    Cache:
+      description: >-
+        Where the coordinator's answer to an item read came from (Bonus 3, ADR-0049,
+        ADR-0051): `hit` (its read cache), `miss` (the replicas, then cached when safe) or
+        `bypass` (the replicas only: the cache is off, the key has a write of unknown
+        outcome within the TTL, or the request said `Cache-Control: no-cache`).
+      schema: { type: string, enum: [hit, miss, bypass] }
 
   securitySchemes:
     ApiKey:
@@ -417,12 +432,15 @@ components:
       get:
         summary: READ — get an item
         operationId: getItem
+        parameters:
+          - $ref: "#/components/parameters/CacheControl"
         responses:
           "200":
             description: The item, with its version
             headers:
               ETag: { $ref: "#/components/headers/ETag" }
               X-KV-Timestamp: { $ref: "#/components/headers/Stamp" }
+              X-KV-Cache: { $ref: "#/components/headers/Cache" }
             content:
               application/json:
                 schema: { $ref: "#/components/schemas/Item" }
@@ -434,8 +452,13 @@ components:
       head:
         summary: EXISTS — check whether an item is present (no body)
         operationId: itemExists
+        parameters:
+          - $ref: "#/components/parameters/CacheControl"
         responses:
-          "200": { description: Present }
+          "200":
+            description: Present
+            headers:
+              X-KV-Cache: { $ref: "#/components/headers/Cache" }
           "400": { description: Wrong key shape for this table }
           "401": { description: No valid API key }
           "403": { description: The key lacks the read scope }
@@ -485,12 +508,15 @@ components:
       get:
         summary: READ — get an item
         operationId: getItemWithSortKey
+        parameters:
+          - $ref: "#/components/parameters/CacheControl"
         responses:
           "200":
             description: The item, with its version
             headers:
               ETag: { $ref: "#/components/headers/ETag" }
               X-KV-Timestamp: { $ref: "#/components/headers/Stamp" }
+              X-KV-Cache: { $ref: "#/components/headers/Cache" }
             content:
               application/json:
                 schema: { $ref: "#/components/schemas/Item" }
@@ -502,8 +528,13 @@ components:
       head:
         summary: EXISTS — check whether an item is present (no body)
         operationId: itemExistsWithSortKey
+        parameters:
+          - $ref: "#/components/parameters/CacheControl"
         responses:
-          "200": { description: Present }
+          "200":
+            description: Present
+            headers:
+              X-KV-Cache: { $ref: "#/components/headers/Cache" }
           "400": { description: Wrong key shape for this table }
           "401": { description: No valid API key }
           "403": { description: The key lacks the read scope }

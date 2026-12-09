@@ -177,6 +177,25 @@ monitor instance (`aws ec2 describe-instances`, SSM, `docker ps`); its container
 by themselves. Until it is back, watch the store by hand: `/health` on the coordinator and
 `GET /v1/admin/cluster`.
 
+## Read cache (Bonus 3, when `KV_CACHE_MB` > 0)
+
+Not an alert: the coordinator's read cache (ADR-0049, ADR-0050, ADR-0051) is off by
+default. When it is on, the dashboard's "Read cache" panels show it.
+**Hit ratio falling:** more writes to the hot keys (each one drops the key), a load spread
+over more keys than the cache holds ("Read cache size" flat at its limit, `size`
+evictions rising), a coordinator restart (empty cache), or a leader transfer or failover
+(`epoch` evictions: that set's entries miss once). None of these is wrong; reads still
+come from the replicas.
+**Fills skipped rising:** `write_in_flight` / `written_since` mean hot keys are written
+while being read, so caching them gains little; `uncertain` follows 504s (see
+WritesNotCommitted). A key with an uncertain write answers `X-KV-Cache: bypass` for one
+TTL.
+**During an outage:** cached keys of a set without its read quorum still answer 200
+(`hit`), so ReadLatencyHigh and the 503 count see less than without the cache; the
+uncached keys answer 503 as before.
+**To check a read without the cache:** send `Cache-Control: no-cache`. **To turn it
+off:** restart the coordinator with `KV_CACHE_MB=0`.
+
 ## Following one request
 
 1. Take its `X-Request-ID` from the response (every response has one).

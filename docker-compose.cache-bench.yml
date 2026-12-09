@@ -1,0 +1,16 @@
+# Bonus 3 measurement (scripts/cache-bench.sh): the coordinator limited to one CPU, so it,
+# not this machine, is the bottleneck, as in AWS; the read cache set from the environment
+# (off unless KV_CACHE_MB > 0, ADR-0049).
+#   docker compose -f docker-compose.yml -f docker-compose.cache-bench.yml up -d coordinator
+services:
+  coordinator:
+    cpus: 1.0
+    environment:
+      KV_CACHE_MB: ${KV_CACHE_MB:-0}
+      KV_CACHE_TTL: ${KV_CACHE_TTL:-30s}
+      KV_CACHE_MAX_ITEM: ${KV_CACHE_MAX_ITEM:-65536}
+      # The GC control (cache-bench.sh gc): the cache off, but a heap as large as the cache's.
+      GOGC: ${GOGC:-100}
+      # Go 1.24 sizes GOMAXPROCS from the CPUs it sees (12), not from `cpus: 1.0`; the
+      # procs control (cache-bench.sh procs) sets it to 1. 0 means "Go's default".
+      GOMAXPROCS: ${GOMAXPROCS:-0}

@@ -520,16 +520,24 @@ func (m *Membership) WriteTarget(routingKey []byte) (id, addr string, ok bool) {
 // ReadTargets returns the shard owning routingKey and its live replicas' addresses, in
 // rotating order so that taking the first R spreads reads evenly over all of them.
 func (m *Membership) ReadTargets(routingKey []byte) (id string, addrs []string) {
+	id, _, addrs = m.ReadPlan(routingKey)
+	return id, addrs
+}
+
+// ReadPlan is ReadTargets plus the owning set's leader epoch, under one lock: what the read
+// cache tags an entry with (ADR-0049 decision 4, ADR-0051).
+func (m *Membership) ReadPlan(routingKey []byte) (id string, epoch uint64, addrs []string) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	id, found := m.ownerLocked(routingKey)
 	if !found {
-		return "", nil
+		return "", 0, nil
 	}
 	set := m.shards[id]
 	if set == nil {
-		return id, nil
+		return id, 0, nil
 	}
+	epoch = set.epoch
 	ids := make([]string, 0, len(set.replicas))
 	for rid, info := range set.replicas {
 		if m.liveLocked(info) {
@@ -537,14 +545,14 @@ func (m *Membership) ReadTargets(routingKey []byte) (id string, addrs []string) 
 		}
 	}
 	if len(ids) == 0 {
-		return id, nil
+		return id, epoch, nil
 	}
 	sort.Strings(ids)
 	start := int(set.next.Add(1) % uint64(len(ids)))
 	for i := range ids {
 		addrs = append(addrs, set.replicas[ids[(start+i)%len(ids)]].address)
 	}
-	return id, addrs
+	return id, epoch, addrs
 }
 
 // count records a 503 or 504 answered for a shard (ADR-0023 metrics).
