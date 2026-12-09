@@ -193,9 +193,9 @@ func compute(in AggInput, items []Item) *AggResult {
 				better := len(res.Winners) == 0 || (in.Op == "argmax" && v > best) || (in.Op == "argmin" && v < best)
 				switch {
 				case better:
-					best, res.Winners = v, []string{itemName(it)}
+					best, res.Winners = v, []string{winnerName(in, it)}
 				case v == best:
-					res.Winners = append(res.Winners, itemName(it))
+					res.Winners = append(res.Winners, winnerName(in, it))
 				}
 				continue
 			}
@@ -322,8 +322,15 @@ func unreadable(it Item, obj map[string]json.RawMessage, in AggInput) string {
 	return ""
 }
 
-// itemName names an item within its table: the partition key, and the sort key if any.
-func itemName(it Item) string { return it.PartitionKey + keySuffix(it.SortKey) }
+// winnerName names an argmax/argmin winner: within one partition by its sort key alone
+// ("o-0007", as people and models say it), else by partition key and sort key
+// ("c-02/o-0007"). Changed after the first evaluation (docs/bonus2/eval.txt).
+func winnerName(in AggInput, it Item) string {
+	if in.PartitionKey != "" && it.SortKey != "" {
+		return it.SortKey
+	}
+	return it.PartitionKey + keySuffix(it.SortKey)
+}
 
 // matches reports whether an item passes every where condition. A missing attribute
 // doesn't match (except !=).

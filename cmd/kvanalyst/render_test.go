@@ -13,7 +13,7 @@ func TestRender(t *testing.T) {
 	tb := world(t)
 	a := answer(t, `{"status":"answered","claims":[
 		{"text":"Shipped orders total {value}.","value":"457.25","sources":[{"call":"c3"}]},
-		{"text":"The largest order of c-02 is {value}.","value":"c-02/o-0007","sources":[{"call":"c4"}]},
+		{"text":"The largest order of c-02 is {value}.","value":"o-0007","sources":[{"call":"c4"}]},
 		{"text":"Customer c-04 lives in {value}.","value":"Lviv","sources":[{"call":"c1","table":"customers","partitionKey":"c-04","version":"117750805307260928","attribute":"city"}]},
 		{"text":"Again the total is {value}.","value":"457.25","sources":[{"call":"c3"}]}]}`)
 	tb.callByID("c1").items[0].Version = "117750805307260928"
@@ -24,7 +24,7 @@ func TestRender(t *testing.T) {
 	out := render(a, v, tb, meta)
 	for _, want := range []string{
 		"Shipped orders total 457.25. [1]\n",
-		"The largest order of c-02 is c-02/o-0007 (amount 310.00). [2]\n",
+		"The largest order of c-02 is o-0007 (amount 310.00). [2]\n",
 		"Customer c-04 lives in «Lviv». [3]\n",
 		"Again the total is 457.25. [1]\n",
 		"[1] aggregate sum(amount) on orders where status = shipped: 4 items, complete (call c3)\n",

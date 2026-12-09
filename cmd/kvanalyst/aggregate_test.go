@@ -120,3 +120,14 @@ func TestAggInputChecks(t *testing.T) {
 		}
 	}
 }
+
+// Within one partition, winners are named by sort key alone; across a table, by both keys.
+func TestWinnerNames(t *testing.T) {
+	in := []Item{{PartitionKey: "c-02", SortKey: "o-0007", Value: `{"amount":310.00}`}, {PartitionKey: "c-02", SortKey: "o-0001", Value: `{"amount":5}`}}
+	if r := compute(AggInput{Op: "argmax", Attribute: "amount", PartitionKey: "c-02"}, in); fmt.Sprint(r.Winners) != "[o-0007]" {
+		t.Errorf("in a partition: %v", r.Winners)
+	}
+	if r := compute(AggInput{Op: "argmax", Attribute: "amount"}, in); fmt.Sprint(r.Winners) != "[c-02/o-0007]" {
+		t.Errorf("across the table: %v", r.Winners)
+	}
+}
