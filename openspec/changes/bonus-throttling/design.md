@@ -84,21 +84,24 @@ client: rate = 0.9 × 400 / 4 = 90/s, burst min(9, 0.9 × 100 / 4) = 9, shared b
 **`internal/quota`:**
 
 - `Bucket{rate, burst, tokens, last}` with `Reserve(now, maxDelay) (delay, wait time.Duration, ok bool)`
-  and `Set(rate, burst)`. Refill on use: `tokens = min(burst, tokens + rate × (now − last))`,
+  and `Set(now, rate, burst)` (the time before a reload counts at the old rate). Refill on use: `tokens = min(burst, tokens + rate × (now − last))`,
   then `last = max(last, now)`; elapsed below zero counts as zero. With less than one token,
   the request takes one in advance if `(1 − tokens)/rate ≤ maxDelay` (tokens may go down to
   `−rate × maxDelay`) and the caller sleeps `delay`; otherwise it is refused with
   `wait = (1 − tokens)/rate`. A new bucket starts full.
 - `Limiter`: `map[name]*entry` under a `sync.RWMutex` (write lock only to add or drop an
   entry); each `entry` has its own mutex, its bucket and its instance table
-  (`map[id]lastSeen`, at most 256). `Allow(key auth.Key, instance string)` reads the clock
-  under the entry's mutex and returns `(delay, wait, ok, Quota{limit, burst, instances})`;
-  for a key without a quota it returns ok and no quota. The instance count is recomputed
+  (`map[id]lastSeen`, at most 256). `Allow(name string, lim *Limit, instance string)` reads
+  the clock under the entry's mutex and returns a `Decision{Limited, OK, Delay, Wait, Limit,
+  Instances}`; for a nil `lim` (a key without a quota) it returns OK and not limited. It
+  takes the name and the quota rather than an `auth.Key`, so `internal/quota` doesn't import
+  `internal/auth` and `auth.Key` can carry the quota as a `quota.Limit`. The instance count is recomputed
   when it is older than 1 s, dropping IDs silent for 10 s. A sweep every minute frees
   memory: an entry idle long enough to be full again (`tokens + rate × idle ≥ burst`), and
   at once the entries of names that left the keys file.
 - The coordinator's `UseKeys` also gives the limiter the keyring; `auth.Key` carries
-  `Quota *Quota` from the file.
+  `Quota *quota.Limit` from the file. The limiter keeps each name's refusals until
+  `TakeRefusals` (the 10 s log line) and drops entries in `Sweep(limits)`.
 
 **Logging:** the limiter counts refusals per name; a goroutine writes one
 `throttled` line per name every 10 s when the count is above zero, then resets it.

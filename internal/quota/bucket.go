@@ -66,6 +66,15 @@ func (b *Bucket) refill(now time.Time) {
 	b.last = now
 }
 
+// full reports whether the bucket would be full at now, without changing it.
+func (b *Bucket) full(now time.Time) bool {
+	tokens := b.tokens
+	if elapsed := now.Sub(b.last); elapsed > 0 {
+		tokens += b.rate * elapsed.Seconds()
+	}
+	return tokens >= b.burst-epsilon
+}
+
 // epsilon absorbs floating-point noise: ten refills of 100 tokens/s × 1 ms add up to
 // 0.99999999999999989, not 1.
 const epsilon = 1e-9
