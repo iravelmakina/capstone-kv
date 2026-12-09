@@ -23,7 +23,7 @@
 
 ## 3. Keys file
 
-- [ ] 3.1 `internal/auth`: `Key.Quota` (`rate`, `burst`) and its validation (rate in (0, 100000], burst in [1, 100000], keys with the same name carry the same quota or none) — tests: a file with `rate: 0` refused at `Load`; the same file at reload keeps the old keys; two `tenant-a` keys, one without a quota, refused; a file without quotas loads as before
+- [x] 3.1 `internal/auth`: `Key.Quota` (`rate`, `burst`) and its validation (rate in (0, 100000], burst in [1, 100000], keys with the same name carry the same quota or none) — tests: a file with `rate: 0` refused at `Load`; the same file at reload keeps the old keys; two `tenant-a` keys, one without a quota, refused; a file without quotas loads as before
 - [ ] 3.2 `scripts/new-api-keys.sh`: quotas for `mcp` and `mcp-delete` (20/s, burst 20); new keys `tenant-a` (read, write; 100/s, burst 50) and `tenant-b` (read, write; 400/s, burst 100); header comment updated; local keys remade with `FORCE=1`
 
 ## 4. Coordinator
