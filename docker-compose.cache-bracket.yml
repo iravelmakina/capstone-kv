@@ -1,0 +1,8 @@
+# Bonus 3, the bracketing run (ADR-0051 decision 5): the coordinator and Alloy, which ships
+# its log lines, pinned to the same CPU, so the log pipeline competes with the coordinator
+# as it does on the AWS instance. Used on top of docker-compose.cache-bench.yml.
+services:
+  coordinator:
+    cpuset: "3"
+  alloy:
+    cpuset: "3"

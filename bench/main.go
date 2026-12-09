@@ -18,6 +18,7 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -30,6 +31,29 @@ import (
 
 	_ "github.com/iravelmakina/capstone-kv/bench/capstonekv" // registers "capstonekv"
 )
+
+// distinctSeeds gives every client thread its own random key sequence. go-ycsb's core
+// workload seeds each thread with time.Now().UnixNano() (core.go, InitThread), and the
+// threads start together: on macOS 64 threads got only 12 to 26 distinct seeds, so groups
+// of threads read the same keys in the same order (found in Bonus 3, where it inflated the
+// read cache's hits). Starting the threads' InitThread one at a time, each after the clock
+// has moved past the previous one, makes every seed different.
+type distinctSeeds struct {
+	ycsb.Workload
+	mu   sync.Mutex
+	last int64
+}
+
+func (w *distinctSeeds) InitThread(ctx context.Context, threadID, threadCount int) context.Context {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for time.Now().UnixNano() <= w.last {
+		time.Sleep(time.Microsecond)
+	}
+	ctx = w.Workload.InitThread(ctx, threadID, threadCount)
+	w.last = time.Now().UnixNano()
+	return ctx
+}
 
 // multi collects a repeatable flag (-P a -P b).
 type multi []string
@@ -70,10 +94,11 @@ func main() {
 
 	measurement.InitMeasure(props)
 	workloadName := props.GetString(prop.Workload, "core")
-	workload, err := ycsb.GetWorkloadCreator(workloadName).Create(props)
+	inner, err := ycsb.GetWorkloadCreator(workloadName).Create(props)
 	if err != nil {
 		log.Fatalf("create workload %s: %v", workloadName, err)
 	}
+	workload := &distinctSeeds{Workload: inner}
 	db, err := ycsb.GetDBCreator("capstonekv").Create(props)
 	if err != nil {
 		log.Fatalf("connect: %v", err)

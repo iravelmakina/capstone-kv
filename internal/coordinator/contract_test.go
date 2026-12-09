@@ -8,9 +8,11 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/iravelmakina/capstone-kv/internal/cache"
 	"github.com/iravelmakina/capstone-kv/internal/shard"
 )
 
@@ -21,11 +23,21 @@ import (
 //
 // Adding an operation to openapi.yaml without a request here fails the test, so the file
 // and the code can't drift apart silently.
-func TestContract(t *testing.T) {
+func TestContract(t *testing.T) { contract(t, false) }
+
+// TestContractWithCache: the same requests with the read cache on (Bonus 3, task 5.1).
+func TestContractWithCache(t *testing.T) { contract(t, true) }
+
+func contract(t *testing.T, withCache bool) {
 	documented := loadOperations(t, "../../api/openapi.yaml")
 
 	ready := newCluster(t, 2, true)
 	notReady := newCluster(t, 2, false)
+	if withCache {
+		for _, c := range []*cluster{ready, notReady} {
+			c.obj.UseCache(cache.Config{MaxBytes: 1 << 20, TTL: time.Minute, MaxItem: 64 << 10})
+		}
+	}
 	for _, c := range []*cluster{ready, notReady} {
 		call(t, "POST", c.coord.URL+"/v1/tables", `{"name":"users","partitionKey":"userId"}`)
 		call(t, "POST", c.coord.URL+"/v1/tables", `{"name":"orders","partitionKey":"customerId","sortKey":"orderId"}`)

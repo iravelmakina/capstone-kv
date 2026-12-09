@@ -1,0 +1,40 @@
+== [S] stalecheck under transfers and a stopped follower (22:46:08 UTC)
+   [22:46:15] coordinator: cache 64 MB, TTL 30s
+   [22:46:45] transfer shard-1: 1a -> 1b: 200
+   [22:47:16] stop follower 2c of shard-2
+   [22:47:56] start 2c
+   [22:48:16] transfer shard-2: 2b -> 2a: 200
+   writes by status: 200×67554
+   reads by status: 200×1017508
+   reads by status and X-KV-Cache: map[200 hit:368972 200 miss:648536]
+   reads 1017508, hits 368972 (36.3%), stale 0
+   => PASS no stale read under transfers and a stopped follower
+
+== [F] the design's failure test (22:48:46 UTC)
+   [22:48:56] coordinator: cache 64 MB, TTL 5m
+   100 keys written and read: 100 answer from the cache
+   => PASS warm: 100/100 hits
+   [22:48:58] stop both followers of shard-1: 1a 1c 
+   keys on shard-1 (no-cache read 503): 28
+   their cached reads: 28 of 28 answer 200 hit
+   => PASS cached keys of a set without quorum still answer (200 hit)
+   an uncached key: 404 miss (503 if it is on shard-1, else 404)
+   write k2 during the outage: 504 ; then its read: 503 bypass
+   => PASS a 504 write takes its key out of the cache (bypass)
+   [22:49:04] start 1a 1c 
+   k2 (its write was uncertain): '{"v":3} bypass', then '{"v":3} bypass'
+   followers back, every key rewritten: 100 of 100 read the new value (miss then hit; k2 bypass twice)
+   => PASS rewrites after the outage: 100/100
+   [22:49:16] transfer shard-2: 2a -> 2b: 200
+   after the transfer of shard-2: 35 miss (its keys), 64 hit (other sets); read again: 99 of 99 hit (k2 is still in its window)
+   => PASS a transfer makes its set's keys miss once
+   [22:49:26] coordinator: cache 0 MB, TTL 30s
+
+== summary
+   PASS no stale read under transfers and a stopped follower
+   PASS warm: 100/100 hits
+   PASS cached keys of a set without quorum still answer (200 hit)
+   PASS a 504 write takes its key out of the cache (bypass)
+   PASS rewrites after the outage: 100/100
+   PASS a transfer makes its set's keys miss once
+   log: docs/bonus3/evidence/failure-tests-20261208T224607Z.txt
