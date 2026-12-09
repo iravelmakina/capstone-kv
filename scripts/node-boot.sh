@@ -15,6 +15,9 @@
 # the containers' logs to its Loki (ADR-0029). Each container's /metrics is published on its
 # own port: 9180 for the coordinator, the replica's port + 1100 (9181, 9182) for replicas.
 #
+# KV_CACHE_MB (environment, Bonus 3): the coordinator's read cache in MiB, from the
+# template's CacheMB parameter (ADR-0053); unset or 0 keeps the cache off (ADR-0049).
+#
 # e.g. "node 10.20.0.10 2 shard-1=1a:8081 shard-2=2a:8082" runs two replica containers.
 # It installs Docker, loads the image of <version> from S3 (through the S3 gateway
 # endpoint, so private subnets need no internet) and runs each role as a container.
@@ -69,7 +72,8 @@ case "$ROLE" in
     chown -R 65532:65532 "$KEYS"
     docker run -d --name kv-coordinator --restart always -p 8080:8080 -p 8090:8090 -p 9180:9180 -v "$(datadir coordinator)":/data \
       -e KV_ROLE=coordinator -e KV_EXPECTED_SHARDS="$EXPECTED" -e KV_REPLICAS=3 -e KV_W="$W" \
-      -e KV_LEADERS=shard-1=1a,shard-2=2b -e KV_API_KEYS_FILE=/data/keys/api-keys.json "$IMAGE"
+      -e KV_LEADERS=shard-1=1a,shard-2=2b -e KV_API_KEYS_FILE=/data/keys/api-keys.json \
+      -e KV_CACHE_MB="${KV_CACHE_MB:-0}" "$IMAGE"
     ;;
   node)
     COORDINATOR_IP=$4 W=$5

@@ -68,6 +68,14 @@ Parameters:
     Description: "true during sessions that need it: adds the monitor instance and log shipping (ADR-0029)"
     Default: "false"
     AllowedValues: ["true", "false"]
+  CacheMB:
+    # Bonus 3 (ADR-0053): the coordinator's read cache size (ADR-0049), passed to it as
+    # KV_CACHE_MB. 0 keeps the cache off, as in M5; a size is for the off/on measurement.
+    Type: Number
+    Default: 0
+    MinValue: 0
+    MaxValue: 1024
+    Description: Coordinator read cache in MiB; 0 = off (ADR-0049, ADR-0053)
 
 Conditions:
   WithBenchmarkClient: !Equals [!Ref BenchmarkClient, "true"]
@@ -252,7 +260,7 @@ Resources:
             #!/bin/bash
             set -euxo pipefail
             aws s3 cp s3://${Bucket}/releases/${AppVersion}/node-boot.sh /usr/local/bin/node-boot.sh --region ${AWS::Region}
-            KV_MONITOR_IP=${MonitorIp} bash /usr/local/bin/node-boot.sh ${Bucket} ${AppVersion} coordinator ${ExpectedShards} ${W}
+            KV_MONITOR_IP=${MonitorIp} KV_CACHE_MB=${CacheMB} bash /usr/local/bin/node-boot.sh ${Bucket} ${AppVersion} coordinator ${ExpectedShards} ${W}
             --//--
           - Bucket: !ImportValue
               Fn::Sub: ${ArtifactsStack}-BucketName
