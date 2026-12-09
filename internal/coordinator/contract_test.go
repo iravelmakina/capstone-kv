@@ -2,6 +2,7 @@ package coordinator
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"sort"
@@ -111,6 +112,13 @@ func contract(t *testing.T, withCache bool) {
 		{"deleteItemWithSortKey", "DELETE", r + "/v1/tables/orders/items/c1/o1", ""},
 		{"deleteItemWithSortKey", "DELETE", r + "/v1/tables/users/items/u1/x", ""},
 		{"deleteItemWithSortKey", "DELETE", n + "/v1/tables/orders/items/c1/o1", ""},
+
+		// Listing (ADR-0042).
+		{"listItems", "GET", r + "/v1/tables/users/items", ""},                  // 200
+		{"listItems", "GET", r + "/v1/tables/orders/items?partitionKey=c1", ""}, // 200
+		{"listItems", "GET", r + "/v1/tables/users/items?limit=0", ""},          // 400
+		{"listItems", "GET", r + "/v1/tables/nope/items", ""},                   // 404
+		{"listItems", "GET", n + "/v1/tables/users/items", ""},                  // 503
 	}
 
 	exercised := map[string]bool{}
@@ -150,6 +158,8 @@ func contract(t *testing.T, withCache bool) {
 		{"itemExists", "HEAD", k + "/v1/tables/users/items/u1", "", ""},                             // 401
 		{"deleteItem", "DELETE", k + "/v1/tables/users/items/u1", "", "mcp-key"},                    // 403
 		{"putItem", "PUT", k + "/v1/tables/users/items/u1", `{"a":2}`, ""},                          // 401
+		{"listItems", "GET", k + "/v1/tables/users/items", "", ""},                                  // 401
+		{"listItems", "GET", k + "/v1/tables/users/items", "", "status-key"},                        // 403
 		{"transferLeader", "POST", k + "/v1/admin/shards/shard-1/leader", `{"to":"1b"}`, ""},        // 401
 		{"transferLeader", "POST", k + "/v1/admin/shards/shard-1/leader", `{"to":"1b"}`, "mcp-key"}, // 403
 		{"clusterState", "GET", k + "/v1/admin/cluster", "", ""},                                    // 401
@@ -265,6 +275,7 @@ func TestInternalContract(t *testing.T) {
 		op, method, url, body string
 		errorBody             bool // the response must be {"error": ...}
 	}
+	list := shard.ListPath("users\x00", "", 10) // a scan page of table users
 	steps := []step{
 		{"replicaHeartbeat", "POST", co + "/internal/v1/replicas", `{"shard":"shard-1","replica":"` + leader.id + `","address":"` + sh + `","epoch":1,"last":{"epoch":0,"lsn":0}}`, false},
 		{"replicaHeartbeat", "POST", co + "/internal/v1/replicas", `{"shard":"bad id"}`, true}, // 400
@@ -286,6 +297,7 @@ func TestInternalContract(t *testing.T) {
 		{"shardLog", "GET", sh + "/internal/v1/log?replica=x&lsn=nope", "", true},                           // 400
 		{"shardLog", "GET", follower + "/internal/v1/log?replica=x&epoch=0&lsn=0&hash=0&max=10", "", true},  // 409
 		{"shardPut", "PUT", follower + shard.KeyPath(shard.StorageKey("users", "u2", "")), `{"a":1}`, true}, // 409
+		{"shardList", "GET", sh + list, "", true},                                                           // 400: no X-KV-Epoch
 	}
 
 	exercised := map[string]bool{}
@@ -308,9 +320,30 @@ func TestInternalContract(t *testing.T) {
 			}
 		}
 	}
+	// Listing with the epoch named: the leader answers, a follower refuses (409).
+	for _, u := range []string{sh + list, follower + list} {
+		exercised["shardList"] = true
+		if code, _ := callEpoch(t, u, "1"); !documented["shardList"][code] {
+			t.Errorf("GET %s -> %d, not documented for shardList", u, code)
+		}
+	}
 	for op := range documented {
 		if !exercised[op] {
 			t.Errorf("operation %s is in internal-openapi.yaml but not exercised by this test", op)
 		}
 	}
+}
+
+// callEpoch is a GET naming the epoch the replica should lead (listing, ADR-0042).
+func callEpoch(t *testing.T, url, epoch string) (int, string) {
+	t.Helper()
+	req, _ := http.NewRequest("GET", url, nil)
+	req.Header.Set(shard.HeaderEpoch, epoch)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, strings.TrimSpace(string(b))
 }

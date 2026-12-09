@@ -45,6 +45,12 @@ client ──HTTP──▶ coordinator ──▶ shard-1:  1a leader        1b  
   (ADRs 0025, 0026, 0029). Runbook: [`docs/m4/runbook.md`](docs/m4/runbook.md).
 - **MCP server (M4):** [`cmd/kvmcp`](cmd/kvmcp/) lets AI agents read, check, create, update
   and delete items over stdio, within its key's scopes (ADR-0027).
+- **Data analyst (Bonus 2):** [`cmd/kvanalyst`](cmd/kvanalyst/) answers questions about
+  the data through kvmcp in read-only mode. Every claim cites the items and versions it came
+  from, checked in code before it is shown. It runs on Gemini's free tier, on marked
+  synthetic tables only ([`docs/bonus2/analyst.md`](docs/bonus2/analyst.md); ADRs 0042–0044,
+  0048). It added a read-only route listing a partition's or a table's items,
+  `GET /v1/tables/{table}/items`.
 - **Read cache (Bonus 3):** the coordinator can cache read answers in memory (LRU by
   bytes, TTL 30 s), dropping a key on every write; off by default, on with `KV_CACHE_MB`.
   Measured locally: +50% throughput on read-mostly loads, nothing on write-heavy ones, no
@@ -56,6 +62,7 @@ client ──HTTP──▶ coordinator ──▶ shard-1:  1a leader        1b  
 
 | Item | Where |
 | --- | --- |
+| Bonus 2: the data analyst | Change [`bonus-analyst`](openspec/changes/bonus-analyst/proposal.md); decisions [ADR-0042](docs/adr/0042-analyst-read-only-access-and-listing.md) read-only access and listing items, [0043](docs/adr/0043-analyst-answers-cite-item-versions.md) cited, checked answers, [0044](docs/adr/0044-analyst-prompt-injection.md) prompt injection, [0048](docs/adr/0048-analyst-model-and-evaluation.md) model, data use and evaluation; [how it works and how to run it](docs/bonus2/analyst.md), [AI design review](docs/bonus2/ai-review.md); code [`cmd/kvanalyst`](cmd/kvanalyst/) (its own module), listing in [`internal/coordinator/list.go`](internal/coordinator/list.go) and [`internal/shard/list.go`](internal/shard/list.go) |
 | M5 decisions | [ADR-0032](docs/adr/0032-scaling-metric-and-thresholds.md) scaling metric and thresholds, [0033](docs/adr/0033-rebalancing-algorithm.md) rebalancing algorithm, [0034](docs/adr/0034-ops-agent-autonomy.md) the ops agent's autonomy, [0035](docs/adr/0035-scaling-unit-and-execution.md) capacity for the extra set, [0036](docs/adr/0036-leader-placement.md) leader placement and planned transfer, [0037](docs/adr/0037-read-trigger-after-calibration.md) no read trigger after calibration, [0038](docs/adr/0038-shard-3-capacity-calls.md) shard-3's capacity calls, [0039](docs/adr/0039-coordinator-cpu-metric.md) the coordinator's CPU metric, [0040](docs/adr/0040-coordinator-internal-api.md) the coordinator's internal API, [0041](docs/adr/0041-ops-agent-model-gemini-free-tier.md) the ops agent's model on Gemini's free tier |
 | M4 decisions | [ADR-0025](docs/adr/0025-metrics-and-slis.md) metrics and SLIs, [0026](docs/adr/0026-slo-values.md) SLO values, [0027](docs/adr/0027-mcp-boundaries-and-auth.md) MCP boundaries and authorisation, [0028](docs/adr/0028-record-versions-and-lww.md) record versions and last-write-wins, [0029](docs/adr/0029-monitoring-stack-and-logs.md) monitoring stack and logs; after the AWS drills: [0030](docs/adr/0030-availability-slo-after-drills.md) availability SLO, [0031](docs/adr/0031-latency-histogram-buckets.md) latency histogram buckets |
 | M3 decisions | [ADR-0020](docs/adr/0020-replication-model-and-placement.md) replication model, placement and leader changes, [0021](docs/adr/0021-n-w-r-values.md) N / W / R, [0022](docs/adr/0022-log-structure-and-ordering.md) log structure and ordering, [0023](docs/adr/0023-replica-sync.md) replica sync and rejoin |

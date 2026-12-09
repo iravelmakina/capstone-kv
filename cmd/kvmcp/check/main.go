@@ -4,6 +4,8 @@
 //	go run ./check <api-key> <coordinator-url> <path-to-kvmcp> [delete]
 //
 // Used for docs/m4/evidence/local-native.txt (N6); the demo with Claude Code is the author's.
+// Since Bonus 2 it also lists items (list_items), and every result names the X-Request-ID
+// of its store requests (requestIds), to find in the coordinator's log.
 package main
 
 import (
@@ -62,6 +64,8 @@ func main() {
 	call("update_item", with(k("p1"), "value", map[string]any{"name": "Iryna"}, "version", r["version"]))
 	call("update_item", with(k("p1"), "value", map[string]any{"name": "stale"}, "version", r["version"]))
 	call("item_exists", k("p1"))
+	call("list_items", map[string]any{"table": "people"})                       // a scan (ADR-0042)
+	call("list_items", map[string]any{"table": "people", "partitionKey": "p1"}) // one partition
 	call("read_item", k("nobody"))
 	call("delete_item", k("p1"))
 	call("read_item", k("p1"))

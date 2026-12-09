@@ -239,6 +239,7 @@ func (r *Replica) Handler() http.Handler {
 		r.write(w, req, store.OpDelete, key, nil, http.StatusNoContent)
 	}))
 	mux.HandleFunc("GET /internal/v1/log", r.observe("log", r.serveLog))
+	mux.HandleFunc("GET /internal/v1/items", r.observe("list", r.listItems)) // ADR-0042, list.go
 	// Planned leader transfer (ADR-0036), called by the coordinator only.
 	mux.HandleFunc("POST /internal/v1/stepdown", r.stepDown)
 	mux.HandleFunc("POST /internal/v1/resume", r.resume)

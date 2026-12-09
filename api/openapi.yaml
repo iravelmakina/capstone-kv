@@ -148,6 +148,50 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
 
+  /v1/tables/{table}/items:
+    parameters:
+      - $ref: "#/components/parameters/Table"
+    get:
+      summary: List a partition's items, or the whole table's, a page at a time
+      description: >-
+        ADR-0042. With `partitionKey` (a Query): that partition's items, from the replica set
+        that owns it, in sort-key byte order ("10" sorts before "9"). Without it (a Scan):
+        the table's items from every replica set, in key byte order. Each item carries its
+        version (the stamp a read of it returns as its ETag). Items come from each leader's
+        committed state, so a write still being committed isn't listed yet. During a
+        migration each item is listed once, from the set a read of it goes to. A page holds
+        at most `limit` items and stops early once its values pass 1 MiB; `next` continues
+        it. A value over 16 KiB comes as `valueText` (its first 16 KiB) with `truncated`.
+        Not a snapshot: an item written between two pages may or may not appear. Needs the
+        read scope.
+      operationId: listItems
+      parameters:
+        - { name: partitionKey, in: query, required: false, schema: { type: string, minLength: 1, maxLength: 1024 } }
+        - name: after
+          in: query
+          required: false
+          description: The `next` cursor of the previous page
+          schema: { type: string }
+        - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        "200":
+          description: A page of items
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ItemPage" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503":
+          description: >-
+            A replica set holding items of the table didn't answer (a page never leaves one
+            out), the routing changed three times while the page was built, or the
+            coordinator is still waiting for shards. Retry.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+
   # Tables without a sort key: the item is addressed by its partition key alone.
   /v1/tables/{table}/items/{pk}:
     $ref: "#/components/pathItems/ItemByPartitionKey"
@@ -634,6 +678,27 @@ components:
       additionalProperties: true
       examples:
         - { name: Ira, city: Kyiv }
+    ItemPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [partitionKey, version]
+            properties:
+              partitionKey: { type: string }
+              sortKey: { type: string, description: Only for tables with a sort key }
+              version: { type: string, description: The item's stamp, as the ETag of a read }
+              value: { $ref: "#/components/schemas/Item" }
+              valueText: { type: string, description: "For a value over 16 KiB: its first 16 KiB, as text" }
+              truncated: { type: boolean }
+        next: { type: string, description: Pass as `after` for the next page; absent on the last one }
+      examples:
+        - items:
+            - { partitionKey: c-02, sortKey: o-0007, version: "117750805307260928", value: { amount: 310.0, status: shipped } }
+          next: b3JkZXJzAGMtMDIAby0wMDA3
     Health:
       type: object
       required: [status, role, version]

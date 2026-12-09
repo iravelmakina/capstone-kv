@@ -33,3 +33,7 @@ bench-results/
 /ops/
 /cmd/kvops/kvops
 /cmd/kvmcp/kvmcp
+
+# the data analyst run records: they hold item values (Bonus 2, ADR-0043)
+/analyst/
+/cmd/kvanalyst/kvanalyst
