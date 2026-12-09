@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
 # Write load on the local cluster for autoscaling demos (M5): C parallel writers putting
 # 1 KB items into table "users" for S seconds, then a summary of status codes.
-#   KV_API_KEY=$(cat secrets/ops.key) scripts/local-load.sh [C=64] [S=480] [base-url]
+#   KV_API_KEY=$(cat secrets/ops.key) scripts/local-load.sh [C=64] [S=480] [base-url] [key]
+# key (Bonus 1): send with secrets/<key>.key instead of KV_API_KEY, e.g. tenant-a for the
+# noisy neighbour. Such a key can't create the table: make it with the ops key first. The
+# writers don't pace and don't retry, so a key over its quota shows its 429s in the summary.
 set -euo pipefail
 C=${1:-64}
 S=${2:-480}
 BASE=${3:-http://localhost:8080}
-[ -n "${KV_API_KEY:-}" ] || { echo "set KV_API_KEY (the ops key)"; exit 1; }
+if [ -n "${4:-}" ]; then
+  KV_API_KEY=$(cat "secrets/$4.key") || { echo "no secrets/$4.key (run from the repository root)"; exit 1; }
+fi
+[ -n "${KV_API_KEY:-}" ] || { echo "set KV_API_KEY (the ops key), or name a key as the 4th argument"; exit 1; }
 CURL_HOME=$(mktemp -d)
 OUT=$(mktemp)
 export CURL_HOME BASE OUT

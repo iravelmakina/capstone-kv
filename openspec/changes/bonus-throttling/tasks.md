@@ -41,9 +41,9 @@
 
 ## 6. Clients
 
-- [ ] 6.1 `bench/capstonekv`: `kv.ratelimit` (`off` | n | `auto`) on one `golang.org/x/time/rate` limiter per process, retries through it; `KV-Client-Instance` and the first request alone in `auto`; rate and burst from the quota headers (`min(rate/10, 0.9 × burst / instances)`, ≥ 1); static burst `max(1, n/10)`; 429 retry (wait + up to `J × 2^(k−1)`, ≤ 3 retries); summary line at `Close` — tests against an `httptest` server: `auto` with `KV-Quota-Instances: 4`, limit 400 and burst 100 paces at 90/s with burst 9; burst 10 at limit 1,000 gives a client burst of 9; 96 threads send one request before the first answer; a 429 then a 200 is one success; four 429s are one failure and no fifth request; 100 refusals with one `retryAfterMs` retry spread over the jitter window
-- [ ] 6.2 `cmd/kvmcp`: the same retry and jitter (no pacing), then outcome `throttled` with `retry_after_ms` — tool test with the fake store
-- [ ] 6.3 `scripts/local-load.sh`: an optional key argument (default stays the `ops` key from `KV_API_KEY`); still unpaced
+- [x] 6.1 `bench/capstonekv`: `kv.ratelimit` (`off` | n | `auto`) on one `golang.org/x/time/rate` limiter per process, retries through it; `KV-Client-Instance` and the first request alone in `auto`; rate and burst from the quota headers (`min(rate/10, 0.9 × burst / instances)`, ≥ 1); static burst `max(1, n/10)`; 429 retry (wait + up to `J × 2^(k−1)`, ≤ 3 retries); summary line at `Close` — tests against an `httptest` server: `auto` with `KV-Quota-Instances: 4`, limit 400 and burst 100 paces at 90/s with burst 9; burst 10 at limit 1,000 gives a client burst of 9; 96 threads send one request before the first answer; a 429 then a 200 is one success; four 429s are one failure and no fifth request; 100 refusals with one `retryAfterMs` retry spread over the jitter window
+- [x] 6.2 `cmd/kvmcp`: the same retry and jitter (no pacing), then outcome `throttled` with `retry_after_ms` — tool test with the fake store
+- [x] 6.3 `scripts/local-load.sh`: an optional key argument (default stays the `ops` key from `KV_API_KEY`); still unpaced
 
 ## 7. Local demonstration and measurements
 

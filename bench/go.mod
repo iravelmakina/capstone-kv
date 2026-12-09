@@ -5,6 +5,7 @@ go 1.24.13
 require (
 	github.com/magiconair/properties v1.8.0
 	github.com/pingcap/go-ycsb v1.0.3
+	golang.org/x/time v0.14.0
 )
 
 require (

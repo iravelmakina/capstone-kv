@@ -21,6 +21,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -37,6 +38,9 @@ const (
 	propAPIKey  = "kv.apikey"  // API key (M4, ADR-0027); empty for a store without keys
 )
 
+// Output of the throttling summary line (tests replace it).
+var summaryOut io.Writer = os.Stdout
+
 func init() { ycsb.RegisterDBCreator("capstonekv", creator{}) }
 
 type creator struct{}
@@ -45,7 +49,12 @@ type creator struct{}
 // the benchmark table (partition key only; a second run finds it already there).
 func (creator) Create(p *properties.Properties) (ycsb.DB, error) {
 	threads := p.GetInt(prop.ThreadCount, int(prop.ThreadCountDefault)) // go-ycsb's default is 200: set it
+	pace, err := newPacer(p.GetString(propRateLimit, "off"), summaryOut)
+	if err != nil {
+		return nil, err
+	}
 	db := &kvDB{
+		pace:   pace,
 		base:   strings.TrimRight(p.GetString(propURL, "http://localhost:8080"), "/"),
 		apiKey: p.GetString(propAPIKey, ""),
 		client: &http.Client{
@@ -69,6 +78,7 @@ type kvDB struct {
 	base   string
 	apiKey string
 	client *http.Client
+	pace   *pacer // kv.ratelimit and 429 retries (Bonus 1)
 }
 
 // authorize adds the API key to a request, if one is set.
@@ -100,12 +110,29 @@ func (db *kvDB) waitReady(limit time.Duration) error {
 	}
 }
 
+// ensureTable registers the table unless it exists. It looks first, so a key without the
+// admin scope (tenant-a, tenant-b: Bonus 1) can run against a table made with the ops key;
+// the look goes through the pacer, so in auto it is the process's first request.
 func (db *kvDB) ensureTable(table string) error {
+	resp, err := db.pace.send(context.Background(), db.client, func() (*http.Request, error) {
+		req, err := http.NewRequest(http.MethodGet, db.base+"/v1/tables/"+url.PathEscape(table), nil)
+		if err == nil {
+			db.authorize(req)
+		}
+		return req, err
+	})
+	if err == nil {
+		found := resp.StatusCode == http.StatusOK
+		drain(resp)
+		if found {
+			return nil
+		}
+	}
 	body := fmt.Sprintf(`{"name":%q,"partitionKey":"ycsb_key"}`, table)
 	req, _ := http.NewRequest(http.MethodPost, db.base+"/v1/tables", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	db.authorize(req)
-	resp, err := db.client.Do(req)
+	resp, err = db.client.Do(req)
 	if err != nil {
 		return err
 	}
@@ -120,17 +147,21 @@ func (db *kvDB) itemURL(table, key string) string {
 	return db.base + "/v1/tables/" + url.PathEscape(table) + "/items/" + url.PathEscape(key)
 }
 
-// do sends one request and checks the status; the body is drained so the connection is reused.
+// do sends one request, paced and with 429 retries (pace.go), and checks the status; the
+// body is drained so the connection is reused. A 429 still refused after the retries is
+// an error like any other status.
 func (db *kvDB) do(ctx context.Context, method, u string, body []byte, want int) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, method, u, bytes.NewReader(body))
-	if err != nil {
-		return nil, err
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	db.authorize(req)
-	resp, err := db.client.Do(req)
+	resp, err := db.pace.send(ctx, db.client, func() (*http.Request, error) {
+		req, err := http.NewRequestWithContext(ctx, method, u, bytes.NewReader(body))
+		if err != nil {
+			return nil, err
+		}
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		db.authorize(req)
+		return req, nil
+	})
 	if err != nil {
 		return nil, logError(err)
 	}
@@ -229,5 +260,6 @@ func (db *kvDB) CleanupThread(context.Context)                            {}
 
 func (db *kvDB) Close() error {
 	db.client.CloseIdleConnections()
+	fmt.Fprintln(db.pace.out, db.pace.summary())
 	return nil
 }
