@@ -3,10 +3,11 @@
 KSE Cloud Architectures 2026/27 capstone: a small DynamoDB-like key-value store, built
 over five milestones in the **AWS Academy sandbox**.
 The full course brief (all milestones) is `docs/course/capstone-brief.md`. **The brief
-wins** over anything here. The current milestone is M5, OpenSpec change `m5-production` on branch
-`m5-production` (cut from `m4-monitoring`, with `main` merged in on 2026-12-08). M4 is in
-`main` (PR #6) and gets archived after its defense; M1, M2, M3 and `ci-docs-check` are
-archived.
+wins** over anything here. All five milestones and the three bonuses are built and in
+`main`: M4 (PR #6), M5 (PR #7), Bonus 3 (PRs #8, #10, #11), Bonus 2 (PR #9), Bonus 1
+(PR #12). Their OpenSpec changes (`m4-monitoring`, `m5-production`, `bonus-throttling`,
+`bonus-analyst`, `bonus-cache`) get archived after their defenses; M1, M2, M3 and
+`ci-docs-check` are archived.
 
 ## Integrity rules (breaking them counts as plagiarism)
 
@@ -46,7 +47,9 @@ docs/m2/           M2 evidence: ring distribution, benchmark, pipeline runs, AI 
 docs/m3/           M3 evidence: local failure tests, AWS sessions, benchmark, cost, AI review
 docs/m4/           M4 evidence: AI review, runbook, MCP demo, AWS session
 docs/m5/           M5 evidence: AI review, rebalancing, autoscaling, ops agent, review notes
+docs/bonus1/       Bonus 1 evidence: throttling measurements (local and AWS), AI review
 docs/bonus2/       Bonus 2 evidence: the data analyst's page, AI review, evaluation, demo
+docs/bonus3/       Bonus 3 evidence: cache benchmark (local and AWS), control questions, AI review
 monitoring/        Prometheus, alert rules, Alertmanager, Loki, Alloy, Grafana (from M4)
 docs/course/       course brief
 infra/             CloudFormation templates (only after spec approval)
@@ -59,6 +62,6 @@ AGENT_WORKLOG.md   agent log (graded)
 ## Commands
 
 ```bash
-npx -y @fission-ai/openspec@1.16.0 status --change m5-production
-npx -y @fission-ai/openspec@1.16.0 validate m5-production --strict
+npx -y @fission-ai/openspec@1.16.0 list
+npx -y @fission-ai/openspec@1.16.0 validate --all --strict
 ```

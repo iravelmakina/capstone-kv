@@ -437,7 +437,8 @@ tenant-b at 300 ops/s (workload A, 16 threads) next to a 16-thread flooder:
   coordinator's read p99 over all keys (15 ms). The likely cause in L2 is tenant-a's
   requests that waited up to 25 ms for a token and then went through: they count in the same
   p99. Later, A2's 3,200 ops/s raised it for real. Not verified (the monitor went with the
-  stack), but it is a design point: see the conclusions.
+  stack), but it is a design point: see the conclusions. Changed after the session by
+  ADR-0054: the wait is no longer in that histogram (not re-measured in AWS).
 
 ### A1, L3: four processes on tenant-b, twice the quota
 
@@ -546,4 +547,9 @@ next to an unlimited one) is the capped neighbour's own admitted load.
 - The store's latency SLI counts requests that waited for a token. A key being throttled
   can then raise the store-wide p99 and fire `ReadLatencyHigh` (likely in AWS L2). Measuring
   the SLI after the quota step, or excluding paced requests, would keep the SLI about the
-  store. Not changed: it is a design change for a new ADR.
+  store. **Changed by ADR-0054** (after the AWS session): `kv_request_duration_seconds`
+  records a request's time without its token wait, which goes to
+  `kv_quota_wait_seconds{principal}` (a "Token wait p99 per key" panel) and to `quota_wait_ms`
+  on the log line; `duration_ms` stays the whole time. So the latency SLI, its alerts,
+  `CoordinatorBound` (read) and the scale-in check see only the store. Tested in
+  `TestQuotaWaitOutOfLatency`; AWS L2 was not re-run.

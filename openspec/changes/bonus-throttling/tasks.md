@@ -65,3 +65,9 @@
 
 - [x] 9.1 `docs/bonus1/throttling.md` (AWS section, conclusions: which algorithm and why, what the horizontally scaled client achieved, what it costs); README row for Bonus 1
 - [x] 9.2 `AGENT_WORKLOG.md` rows for every step; `openspec validate bonus-throttling --strict`
+
+## 10. The latency SLI without the quota wait (ADR-0054, after the AWS session)
+
+- [x] 10.1 `observe`/`admit`: record the token wait on the request; `kv_request_duration_seconds` gets `took − wait`; new histogram `kv_quota_wait_seconds{principal}` (buckets up to 25 ms) for every admitted request that waited; `quota_wait_ms` on the log line — handler tests: a waiting request is timed without its wait and its wait is recorded; a request that doesn't wait leaves the new histogram untouched; the log line
+- [x] 10.2 Dashboard: a "token wait p99 per key" panel in the Quotas row; runbook `ClientThrottled`: a key at its quota can see up to 25 ms more than the SLI
+- [x] 10.3 `docs/bonus1/throttling.md`: the open point in the conclusions marked as changed by ADR-0054 (AWS L2's alert explained, not re-measured); `AGENT_WORKLOG.md` row; `openspec validate bonus-throttling --strict`

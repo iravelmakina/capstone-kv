@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -389,5 +391,82 @@ func TestQuotaMetrics(t *testing.T) {
 	s.clock.add(11 * time.Second)
 	if m := scrapeCoordinator(s.c); !strings.Contains(m, `kv_quota_client_instances{principal="slow"} 0`) {
 		t.Error("instances not 0 after 11 s of silence")
+	}
+}
+
+// histSample returns a histogram's _sum or _count for the series whose labels are exactly
+// labels (as printed, e.g. `op="read",shard="shard-1"`), or 0 if it isn't there.
+func histSample(t *testing.T, metrics, name, suffix, labels string) float64 {
+	t.Helper()
+	m := regexp.MustCompile(`(?m)^` + name + `_` + suffix + `\{` + regexp.QuoteMeta(labels) + `\} (\S+)$`).FindStringSubmatch(metrics)
+	if m == nil {
+		return 0
+	}
+	v, err := strconv.ParseFloat(m[1], 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+// Task 10.1, spec "The quota wait stays out of the latency SLI" (ADR-0054): a request that
+// waits 20 ms for its token is timed without the wait in kv_request_duration_seconds, the
+// wait goes to kv_quota_wait_seconds and quota_wait_ms, and duration_ms stays the whole
+// time. A request that doesn't wait adds nothing to kv_quota_wait_seconds and its line has
+// no quota_wait_ms.
+func TestQuotaWaitOutOfLatency(t *testing.T) {
+	s := newQuotaSetup(t)
+	const wait = 20 * time.Millisecond
+	s.c.obj.sleep = func(time.Duration) { time.Sleep(wait) } // a real 20 ms wait
+	var buf syncBuffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, nil)))
+	defer slog.SetDefault(old)
+
+	read := `op="read",shard="shard-1"`
+	s.times(t, 1, "a-key", 200) // within tenant-a's burst: no wait
+	s.times(t, 100, "b-key", 200)
+	s.clock.add(time.Millisecond)
+	before := scrapeCoordinator(s.c)
+	s.times(t, 1, "b-key", 200) // tenant-b's bucket is empty: waits
+	after := scrapeCoordinator(s.c)
+
+	if n := histSample(t, after, "kv_request_duration_seconds", "count", read) - histSample(t, before, "kv_request_duration_seconds", "count", read); n != 1 {
+		t.Fatalf("%v reads timed, want 1", n)
+	}
+	// One read of a one-replica local cluster takes a few ms at most, even under -race.
+	if sum := histSample(t, after, "kv_request_duration_seconds", "sum", read) - histSample(t, before, "kv_request_duration_seconds", "sum", read); sum >= wait.Seconds() {
+		t.Errorf("the waiting read was timed at %.4fs: its 20 ms wait is in kv_request_duration_seconds", sum)
+	}
+	if n := histSample(t, after, "kv_quota_wait_seconds", "count", `principal="tenant-b"`); n != 1 {
+		t.Errorf("kv_quota_wait_seconds count for tenant-b = %v, want 1", n)
+	}
+	if sum := histSample(t, after, "kv_quota_wait_seconds", "sum", `principal="tenant-b"`); sum < wait.Seconds() {
+		t.Errorf("kv_quota_wait_seconds sum for tenant-b = %.4fs, want at least 20 ms", sum)
+	}
+	if strings.Contains(after, `kv_quota_wait_seconds_count{principal="tenant-a"}`) {
+		t.Error("tenant-a never waited but has a kv_quota_wait_seconds series")
+	}
+
+	var waited, plain []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(buf.String()), "\n") {
+		var m map[string]any
+		if json.Unmarshal([]byte(line), &m) != nil || m["msg"] != "request" {
+			continue
+		}
+		if _, ok := m["quota_wait_ms"]; ok {
+			waited = append(waited, m)
+		} else if m["principal"] == "tenant-a" {
+			plain = append(plain, m)
+		}
+	}
+	if len(waited) != 1 || waited[0]["principal"] != "tenant-b" {
+		t.Fatalf("lines with quota_wait_ms: %v, want one, tenant-b's", waited)
+	}
+	if w, d := waited[0]["quota_wait_ms"].(float64), waited[0]["duration_ms"].(float64); w < 20 || d < w {
+		t.Errorf("quota_wait_ms %v, duration_ms %v: want a wait of at least 20 within the whole time", w, d)
+	}
+	if len(plain) != 1 {
+		t.Errorf("tenant-a's lines without quota_wait_ms: %d, want 1", len(plain))
 	}
 }

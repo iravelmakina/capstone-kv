@@ -66,8 +66,7 @@ enforce quotas.
 ### Requirement: Bounded delay before refusing
 A request that finds less than one token SHALL wait in the coordinator for its token when
 that token comes within 25 ms, taking it in advance, and SHALL be refused otherwise. At most
-`rate × 0.025` requests of a key SHALL wait at a time. The wait SHALL count in the request's
-latency.
+`rate × 0.025` requests of a key SHALL wait at a time.
 
 #### Scenario: Just over the rate
 - **WHEN** `tenant-b` (rate 400) has an empty bucket and one request arrives 1 ms later
@@ -76,6 +75,20 @@ latency.
 #### Scenario: Far over the rate
 - **WHEN** `tenant-b` has an empty bucket and 10 requests already waiting
 - **THEN** the next request is answered 429 at once
+
+### Requirement: The quota wait stays out of the latency SLI
+The time a request waits for its token SHALL be recorded in `kv_quota_wait_seconds{principal}`
+and in the request's log line (`quota_wait_ms`), and SHALL NOT count in
+`kv_request_duration_seconds`, which feeds the latency SLI, its alerts and autoscaling
+(ADR-0054).
+
+#### Scenario: A request that waited
+- **WHEN** a `tenant-b` request waits 20 ms for its token and the replicas answer in 1 ms
+- **THEN** `kv_request_duration_seconds` records about 1 ms, `kv_quota_wait_seconds{principal="tenant-b"}` records about 20 ms, and the log line has `quota_wait_ms` of about 20
+
+#### Scenario: A request that didn't wait
+- **WHEN** a `tenant-b` request finds a token at once
+- **THEN** `kv_quota_wait_seconds` gets no observation and the log line has no `quota_wait_ms`
 
 ### Requirement: Bucket state under concurrency and idleness
 A bucket's refill SHALL use a time read while it is locked and SHALL never count an interval
