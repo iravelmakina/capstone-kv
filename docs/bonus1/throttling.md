@@ -114,3 +114,43 @@ the advertised wait** (200 clients)
     spreading the client's job: the retry jitter scales with
     `J = max(wait, 10 × instances / limit)`, and `auto` sends its first request alone.
     Tasks 6.1 and 7.3 test that.
+
+## L6, part 1: what one `Allow` costs (task 2.4)
+
+`BenchmarkAllow` in `internal/quota/limiter_bench_test.go` uses the real clock. Each case
+runs one goroutine per CPU under `b.RunParallel`. It ran on an Apple M4 Pro (8 performance
+and 4 efficiency cores), Go 1.24, at 1, 4 and 12 CPUs, 3 runs each; the table gives the
+middle run. Raw output: `docs/bonus1/evidence/bench-allow.txt`.
+
+The figure is wall time per call across all goroutines, so at 4 and 12 CPUs it is the
+inverse of the total calls per second, not the time one call takes.
+
+| Case | 1 CPU | 4 CPUs | 12 CPUs | Allocations |
+| --- | ---: | ---: | ---: | ---: |
+| no quota (`ops` key: returns at once) | 3.4 ns | 0.93 ns | 0.40 ns | 0 |
+| one key, every call accepted | 65.9 ns | 137.4 ns | 176.3 ns | 0 |
+| one key, with a `KV-Client-Instance` ID | 66.3 ns | 138.6 ns | 177.5 ns | 0 |
+| one key at tenant-b's quota (≈ all refused) | 70.9 ns | 147.4 ns | 191.7 ns | 0 |
+| a key per goroutine, every call accepted | 67.5 ns | 49.8 ns | 132.8 ns | 0 |
+
+**What it shows**
+
+- **A limited request costs about 66–71 ns on one core, with no allocation.** That is the
+  clock read, the map lookup, the entry's mutex, the instance table's write and the bucket.
+  A refusal costs about the same as an acceptance.
+- **One hot key serialises on its mutex.** More cores calling the same key make each call
+  slower in wall time: 176 ns at 12 CPUs, about 5.7 million calls per second in total.
+  That is three orders of magnitude above what the coordinator serves. In M5 its 2 vCPUs
+  reached 99% at ≈ 3,300 operations per second (`docs/m5/benchmark.md`), about 600 µs of
+  CPU per request for the whole instance.
+- **Separate keys scale to 4 CPUs (50 ns) but not to 12 (133 ns).** Two causes are possible
+  and this run doesn't separate them:
+  - every call takes the limiter's read lock, and `sync.RWMutex.RLock` updates one shared
+    counter, so all cores write the same cache line;
+  - the 12-CPU runs include the 4 slower efficiency cores.
+
+  At the coordinator's request rates neither matters. If L6's profile shows `quota.*`
+  above 1% of the CPU, replacing the read-locked map with `sync.Map` is the change to try.
+- **Estimate, to be checked in L6, part 2:** even at 3× this cost on the t3.medium, the
+  limiter adds about 0.2 µs to the ≈ 600 µs a request costs, ≈ 0.03%. Workload B with and
+  without the limiter, and the pprof share of `quota.*`, measure it in place (task 7.6).
