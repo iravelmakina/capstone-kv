@@ -507,8 +507,9 @@ of that, between the end of the first lab session and 19:16. Estimated as in
 | Public addresses, volumes, CPU credits | ≈ $0.05 |
 | **The session** | **≈ $0.50–0.60** |
 
-The three new secrets (`tenant-a-key`, `tenant-b-key`, `quota-big-key`) cost $0.40 a month
-each while they exist; whether to delete them is the author's call.
+The three new secrets (`tenant-a-key`, `tenant-b-key`, `quota-big-key`), $0.40 a month each,
+were deleted after the session with a 7-day recovery window, at the author's answer;
+`make secrets` recreates them for a rerun.
 
 ## Conclusions (task 9.1)
 

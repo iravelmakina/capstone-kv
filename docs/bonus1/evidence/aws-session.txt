@@ -53,8 +53,11 @@ No Grafana screenshots: the monitor's Grafana needs a sign-in (anonymous access 
 
 == Teardown (task 8.4)
 make down-app: DeleteStack 19:59:20, velmakina-kv-app deleted 20:01:23.
-Left: velmakina-kv-network, velmakina-kv-artifacts (and the lab's own stack). The three new
-  secrets (tenant-a-key, tenant-b-key, quota-big-key) are kept: deleting them is a separate
-  write, left to the author.
+Left: velmakina-kv-network, velmakina-kv-artifacts (and the lab's own stack).
+20:08 the three new secrets deleted with a 7-day recovery window, at the author's answer
+  («Видалити з вікном відновлення (Recommended)»): aws secretsmanager delete-secret
+  --recovery-window-in-days 7 on velmakina-kv/tenant-a-key, tenant-b-key and quota-big-key;
+  deletion dates 2026-12-16 20:08 UTC. Recoverable until then (restore-secret); a rerun
+  recreates them with make secrets from the local key files, which stay.
 App stack lifetime 18:19:26 - 20:01:23 (1.70 h); its instances were stopped by the lab
   from the end of the first lab session (some time before 19:13; not recorded) until 19:16.
