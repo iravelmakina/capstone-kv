@@ -52,16 +52,18 @@ client ──HTTP──▶ coordinator ──▶ shard-1:  1a leader        1b  
   0048). It added a read-only route listing a partition's or a table's items,
   `GET /v1/tables/{table}/items`.
 - **Read cache (Bonus 3):** the coordinator can cache read answers in memory (LRU by
-  bytes, TTL 30 s), dropping a key on every write; off by default, on with `KV_CACHE_MB`.
-  Measured locally: +50% throughput on read-mostly loads, nothing on write-heavy ones, no
-  stale reads ([`docs/bonus3/benchmark.md`](docs/bonus3/benchmark.md); ADRs 0049–0051).
+  bytes, TTL 30 s), dropping a key on every write; off by default, on with `KV_CACHE_MB`
+  (in AWS: `make up-app CACHE_MB=64`, ADR-0053). Measured locally: +50% throughput on
+  read-mostly loads, nothing on write-heavy ones, no stale reads; in AWS +45% on workload B
+  ([`docs/bonus3/benchmark.md`](docs/bonus3/benchmark.md); ADRs 0049–0051, 0053).
 - **API throttling (Bonus 1):** a key can carry a quota (rate and burst; token bucket with a
   25 ms bounded delay), enforced by the coordinator: over it a request gets `429` with
   `Retry-After`, and every answer to a limited key carries `KV-Quota-*` headers.
   `kvbench` and kvmcp retry 429s with jitter; `kvbench` paces itself (`kv.ratelimit`, `auto`
   shares a quota between client processes). `ClientThrottled` alerts when a key is refused
-  over 10% of the time ([`docs/bonus1/throttling.md`](docs/bonus1/throttling.md); ADRs
-  0045–0047, 0052).
+  over 10% of the time. The wait for a token stays out of the latency SLI
+  (`kv_quota_wait_seconds`, ADR-0054) ([`docs/bonus1/throttling.md`](docs/bonus1/throttling.md);
+  ADRs 0045–0047, 0052, 0054).
 - One Go binary for both roles, shipped as a Docker image through S3; CloudFormation stacks;
   GitHub Actions pipeline; YCSB baseline.
 
@@ -74,8 +76,8 @@ client ──HTTP──▶ coordinator ──▶ shard-1:  1a leader        1b  
 | M4 decisions | [ADR-0025](docs/adr/0025-metrics-and-slis.md) metrics and SLIs, [0026](docs/adr/0026-slo-values.md) SLO values, [0027](docs/adr/0027-mcp-boundaries-and-auth.md) MCP boundaries and authorisation, [0028](docs/adr/0028-record-versions-and-lww.md) record versions and last-write-wins, [0029](docs/adr/0029-monitoring-stack-and-logs.md) monitoring stack and logs; after the AWS drills: [0030](docs/adr/0030-availability-slo-after-drills.md) availability SLO, [0031](docs/adr/0031-latency-histogram-buckets.md) latency histogram buckets |
 | M3 decisions | [ADR-0020](docs/adr/0020-replication-model-and-placement.md) replication model, placement and leader changes, [0021](docs/adr/0021-n-w-r-values.md) N / W / R, [0022](docs/adr/0022-log-structure-and-ordering.md) log structure and ordering, [0023](docs/adr/0023-replica-sync.md) replica sync and rejoin |
 | M2 decisions | [ADR-0009](docs/adr/0009-runtime-and-delivery.md) runtime and delivery, [0010](docs/adr/0010-api-protocol.md) API, [0011](docs/adr/0011-hash-and-virtual-nodes.md) hash and virtual nodes, [0012](docs/adr/0012-partition-key-strategy.md) partition key, [0013](docs/adr/0013-shard-storage-and-membership.md) storage and membership, [0014](docs/adr/0014-app-infrastructure.md) app infrastructure, [0015](docs/adr/0015-ci-cd-pipeline.md) CI/CD, [0016](docs/adr/0016-benchmark.md) benchmark; after the AI review: [0017](docs/adr/0017-pinned-ami.md) pinned AMI, [0018](docs/adr/0018-log-damage-and-failed-writes.md) damaged logs and failed writes |
-| Bonus 1: API throttling | Change [`bonus-throttling`](openspec/changes/bonus-throttling/proposal.md); decisions [ADR-0045](docs/adr/0045-throttling-algorithm.md) the algorithm, [0046](docs/adr/0046-per-key-quotas-on-the-coordinator.md) per-key quotas on the coordinator, [0047](docs/adr/0047-clients-sharing-a-quota.md) clients sharing a quota, [0052](docs/adr/0052-throttling-after-ai-review.md) after the AI review; [measurements, local and AWS](docs/bonus1/throttling.md) ([evidence](docs/bonus1/evidence/)), [AI design review](docs/bonus1/ai-review.md); code [`internal/quota`](internal/quota/), its use in [`internal/coordinator/observe.go`](internal/coordinator/observe.go), client pacing in [`bench/capstonekv/pace.go`](bench/capstonekv/pace.go), kvmcp's retries in [`cmd/kvmcp/tools.go`](cmd/kvmcp/tools.go); [`scripts/throttle-bench.sh`](scripts/throttle-bench.sh), [`scripts/throttle-aws.sh`](scripts/throttle-aws.sh), [`scripts/throttle-rows.py`](scripts/throttle-rows.py); runbook section "ClientThrottled" in [`docs/m4/runbook.md`](docs/m4/runbook.md) |
-| Bonus 3: the read cache | Change [`bonus-cache`](openspec/changes/bonus-cache/proposal.md); decisions [ADR-0049](docs/adr/0049-coordinator-read-cache.md) a read cache in the coordinator, [0050](docs/adr/0050-cache-invalidation-and-races.md) invalidation and races, [0051](docs/adr/0051-read-cache-after-ai-review.md) after the AI review; [benchmark and failure tests](docs/bonus3/benchmark.md) ([evidence](docs/bonus3/evidence/)), [control questions](docs/bonus3/control-questions.md), [AI design review](docs/bonus3/ai-review.md); code [`internal/cache`](internal/cache/cache.go), its use in [`internal/coordinator/coordinator.go`](internal/coordinator/coordinator.go); [`scripts/cache-bench.sh`](scripts/cache-bench.sh), [`scripts/cache-failure-tests.sh`](scripts/cache-failure-tests.sh), [`bench/stalecheck`](bench/stalecheck/main.go); runbook section "Read cache" in [`docs/m4/runbook.md`](docs/m4/runbook.md) |
+| Bonus 1: API throttling | Change [`bonus-throttling`](openspec/changes/bonus-throttling/proposal.md); decisions [ADR-0045](docs/adr/0045-throttling-algorithm.md) the algorithm, [0046](docs/adr/0046-per-key-quotas-on-the-coordinator.md) per-key quotas on the coordinator, [0047](docs/adr/0047-clients-sharing-a-quota.md) clients sharing a quota, [0052](docs/adr/0052-throttling-after-ai-review.md) after the AI review, [0054](docs/adr/0054-latency-sli-without-quota-wait.md) the token wait out of the latency SLI; [measurements, local and AWS](docs/bonus1/throttling.md) ([evidence](docs/bonus1/evidence/)), [AI design review](docs/bonus1/ai-review.md); code [`internal/quota`](internal/quota/), its use in [`internal/coordinator/observe.go`](internal/coordinator/observe.go), client pacing in [`bench/capstonekv/pace.go`](bench/capstonekv/pace.go), kvmcp's retries in [`cmd/kvmcp/tools.go`](cmd/kvmcp/tools.go); [`scripts/throttle-bench.sh`](scripts/throttle-bench.sh), [`scripts/throttle-aws.sh`](scripts/throttle-aws.sh), [`scripts/throttle-rows.py`](scripts/throttle-rows.py); runbook section "ClientThrottled" in [`docs/m4/runbook.md`](docs/m4/runbook.md) |
+| Bonus 3: the read cache | Change [`bonus-cache`](openspec/changes/bonus-cache/proposal.md); decisions [ADR-0049](docs/adr/0049-coordinator-read-cache.md) a read cache in the coordinator, [0050](docs/adr/0050-cache-invalidation-and-races.md) invalidation and races, [0051](docs/adr/0051-read-cache-after-ai-review.md) after the AI review, [0053](docs/adr/0053-cache-size-template-parameter.md) the cache size as a template parameter for the AWS run; [benchmark and failure tests](docs/bonus3/benchmark.md) ([evidence](docs/bonus3/evidence/)), [control questions](docs/bonus3/control-questions.md), [AI design review](docs/bonus3/ai-review.md); code [`internal/cache`](internal/cache/cache.go), its use in [`internal/coordinator/coordinator.go`](internal/coordinator/coordinator.go); [`scripts/cache-bench.sh`](scripts/cache-bench.sh), [`scripts/cache-failure-tests.sh`](scripts/cache-failure-tests.sh), [`bench/stalecheck`](bench/stalecheck/main.go); runbook section "Read cache" in [`docs/m4/runbook.md`](docs/m4/runbook.md) |
 | Code | [`cmd/kvnode`](cmd/kvnode/main.go), [`internal/`](internal/) (`ring`, `store`, `shard` with [`replica.go`](internal/shard/replica.go), `coordinator` with [`membership.go`](internal/coordinator/membership.go), `metrics`, `auth`), [`cmd/kvmcp`](cmd/kvmcp/) (MCP server, its own module), [`cmd/kvscale`](cmd/kvscale/main.go) and `internal/scale` (autoscaling executor), [`cmd/kvops`](cmd/kvops/) (ops agent, its own module) and `internal/ops`, [`bench/`](bench/) (go-ycsb binding) |
 | Monitoring | [`monitoring/`](monitoring/): Prometheus config, [alert rules](monitoring/rules.yml) and their tests, Alertmanager, probe, Loki, Alloy, [dashboard](monitoring/grafana/dashboards/capstone-kv.json); [runbook](docs/m4/runbook.md) |
 | Infrastructure | [`infra/network.yaml`](infra/network.yaml) (M1), [`infra/artifacts.yaml`](infra/artifacts.yaml), [`infra/app.yaml`](infra/app.yaml), [`Makefile`](Makefile) |
@@ -271,14 +273,20 @@ image, updates keep it. Upgrading replaces every instance and the replicas' data
 | Rebalancing | `make local-join` / `make local-leave`: sizes before and after, 0 lost writes; results in [`docs/m5/rebalancing.md`](docs/m5/rebalancing.md); `go test ./internal/coordinator/ -run Migration` (`KV_MIGRATION_KEYS=100000` for the large run) |
 | Autoscaling | `go test ./internal/scale/` (the decision table, the AWS CLI calls); `make monitoring-check` (scale-out/in alerts); a whole cycle on compose in [`docs/m5/autoscaling-local.md`](docs/m5/autoscaling-local.md) |
 | Health and version | `/health` (live), `/health/ready` (503 + reason until a replica knows its leader, or the coordinator its sets), `/version` on every process |
-| Ops agent | `(cd cmd/kvops && go test ./...)` (loop with a fake model, evaluation set loads); `make ops-eval` (billed) |
+| Ops agent | `(cd cmd/kvops && go test ./...)` (loop with a fake model, evaluation set loads); `make ops-eval` (calls the model: Gemini's free tier by default, billed with `PROVIDER=anthropic`) |
+| API throttling (Bonus 1) | `go test ./internal/quota/ ./internal/auth/`; `go test ./internal/coordinator/ -run 'Quota\|JustOver\|Throttled\|TooMany\|Refused'`; `(cd bench && go test ./capstonekv/)`; local runs `bash scripts/throttle-bench.sh <runs>`; results in [`docs/bonus1/throttling.md`](docs/bonus1/throttling.md) |
+| Data analyst (Bonus 2) | `(cd cmd/kvanalyst && go test ./...)`; `make ask Q="..."`, `make analyst-eval` (Gemini's free tier); evaluation in [`docs/bonus2/eval.txt`](docs/bonus2/eval.txt), demo in [`docs/bonus2/demo.md`](docs/bonus2/demo.md) |
+| Read cache (Bonus 3) | `go test ./internal/cache/ ./internal/coordinator/` (`cache_test.go`); `bash scripts/cache-bench.sh`, `bash scripts/cache-failure-tests.sh`; results in [`docs/bonus3/benchmark.md`](docs/bonus3/benchmark.md) |
 | Versions, keys, MCP | `go test ./internal/store/ ./internal/shard/ ./internal/auth/ ./internal/coordinator/`; `(cd cmd/kvmcp && go test ./...)` |
 
 The scenarios each check must satisfy are in the
-[M4 specs](openspec/changes/m4-monitoring/specs/), the
-[M3 specs](openspec/changes/archive/2026-12-07-m3-replication/specs/) and the
-[M2 specs](openspec/changes/archive/2026-12-07-m2-sharding/specs/), now merged into
-[`openspec/specs/`](openspec/specs/).
+[M2 specs](openspec/changes/archive/2026-12-07-m2-sharding/specs/) and the
+[M3 specs](openspec/changes/archive/2026-12-07-m3-replication/specs/), archived and merged into
+[`openspec/specs/`](openspec/specs/), and in the [M4](openspec/changes/m4-monitoring/specs/),
+[M5](openspec/changes/m5-production/specs/) and bonus specs
+([1](openspec/changes/bonus-throttling/specs/), [2](openspec/changes/bonus-analyst/specs/),
+[3](openspec/changes/bonus-cache/specs/)), which stay in their changes until each is archived
+after its defense.
 
 ## What changed since M4
 
