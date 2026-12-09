@@ -1,0 +1,20 @@
+run	secs	principal	accepted_per_s	share_429	instances_max	coord_cores	leader_write_p99_max_s	note
+l2-quota	600	tenant-a	99.9765	0.5482	1	0.279	0.0493	tenant-a (16 threads, quota 100/s burst 50) next to tenant-b
+l2-quota	600	tenant-b	299.7002	0	1	0.279	0.0493	tenant-a (16 threads, quota 100/s burst 50) next to tenant-b
+l2-noquota	300	ops	1261.1266	0		0.6573	0.0657	the same flooder on ops (no quota) next to tenant-b
+l2-noquota	300	tenant-b	300.0034	0	1	0.6573	0.0657	the same flooder on ops (no quota) next to tenant-b
+l2-alone	300	tenant-b	299.9966	0	1	0.1968	0.0678	tenant-b alone
+l3-auto	180	tenant-b	356.32	0	5	0.2381	0.0178	kv.ratelimit=auto, 4 processes x 16 threads, target 200 each
+l3-off	180	tenant-b	399.9943	0.7406	1	0.4363	nan	kv.ratelimit=off, 4 processes x 16 threads, target 200 each
+a2-noquota	120	ops	3207.2435	0		1.1824	0.0637	ops key, no quota
+a2-quota	120	quota-big	3188.4838	0	1	1.2061	0.0375	quota-big key, quota 100000/s
+a2-noquota2	120	ops	3276.9652	0		1.2144	0.0275	ops key, no quota, again (the order's effect)
+flood0	60	tenant-b	300.0545	0	1	0.2026	0.0286	no flood
+flood4	60	tenant-a	100	0.166	1	0.2589	0.0293	tenant-a flooding with 4 threads
+flood4	60	tenant-b	300	0	1	0.2589	0.0293	tenant-a flooding with 4 threads
+flood16	60	tenant-a	100	0.5598	1	0.2631	nan	tenant-a flooding with 16 threads
+flood16	60	tenant-b	299.9636	0	1	0.2631	nan	tenant-a flooding with 16 threads
+flood64	60	tenant-a	100	0.8456	1	0.3164	nan	tenant-a flooding with 64 threads
+flood64	60	tenant-b	299.9818	0	1	0.3164	nan	tenant-a flooding with 64 threads
+flood256	60	tenant-a	100	0.9578	1	0.4913	nan	tenant-a flooding with 256 threads
+flood256	60	tenant-b	300.0364	0	1	0.4913	nan	tenant-a flooding with 256 threads

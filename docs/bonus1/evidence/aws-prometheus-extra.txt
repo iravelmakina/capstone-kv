@@ -1,0 +1,30 @@
+Bonus 1 AWS session, extra Prometheus queries (monitor, via make prometheus), times UTC
+
+== Alerts firing during the runs (ALERTS{alertstate="firing"}, 30 s steps): first and last sample
+  ClientThrottled tenant-a info 19:26:19 - 19:31:19
+  CoordinatorBound  info 19:24:19 - 19:58:19
+  CoordinatorBound  info 19:24:19 - 19:58:19
+  ReadLatencyHigh  warning 19:26:19 - 19:58:19
+  ReadLatencyHigh  warning 19:26:19 - 19:58:19
+  Watchdog  info 19:20:49 - 19:58:19
+
+== L3 auto start (from 1796845249): tenant-b per 5 s: instances, accepted/s, 429/s (irate)
+  t	instances	accepted/s	429/s	429 total
+  +-5	1	299.8		
+  +0	1	299.6		
+  +5	1	313.40000000000003		
+  +10	5	312		450
+  +15	5	288	0	450
+  +20	4	351.20000000000005	0	450
+  +25	4	360	0	450
+  +30	4	360	0	450
+  +35	4	360	0	450
+  +40	4	360	0	450
+  +45	4	360	0	450
+  +50	4	360	0	450
+  +55	4	360	0	450
+  +60	4	360	0	450
+
+== Coordinator CPU (cores) and tenant-a 429/s during the floods, 15 s steps
+  cores 1.217 0.692 0.203 0.204 0.202 0.233 0.263 0.26 0.255 0.26 0.262 0.264 0.264 0.291 0.315 0.316 0.318 0.407 0.487 0.492 0.496
+  429/s 0.0 0.0 0.0 0.0 0.0 10.16 20.12 20.28 19.68 74.44 127.56 127.36 126.52 345.44 547.4 545.44 546.84 1444.52 2269.48 2262.92 2270.8

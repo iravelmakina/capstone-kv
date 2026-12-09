@@ -392,8 +392,157 @@ is the one to quote.
 
 ### What is left of group 7
 
-- **L6 on AWS (A2, task 8.3):** the throughput with and without the limiter, and the 429
-  flood levels, on the t3.medium coordinator. The local CPU profile already answers the
-  design's question about `sync.Map`.
-- Everything else in group 7 is measured: L0, L2 (with its check run), L3, L3b, L4, L5 and
-  L6's profile, with the dashboard screenshots above.
+Nothing. L6's throughput comparison and its 429 floods were measured in AWS instead (A2,
+below), as the author decided.
+
+## AWS (tasks 8.1–8.4)
+
+One lab session on 2026-12-09, release `7050e0255ccd`. The coordinator was a t3.medium; the
+three nodes, the monitor and the bench client were t3.small. `scripts/throttle-aws.sh` ran
+on the bench client through `make bench-aws`, and `scripts/throttle-rows.py` read the rows
+from the monitor's Prometheus. Evidence: [`aws-session.txt`](evidence/aws-session.txt)
+(what was run, when, and an interruption), [`aws-bench-output.txt`](evidence/aws-bench-output.txt)
+(one line per `kvbench` process), [`aws-rows.tsv`](evidence/aws-rows.tsv) and
+[`aws-prometheus-extra.txt`](evidence/aws-prometheus-extra.txt). No quota changed during the
+session: L2's unlimited neighbour is the `ops` key, and A2's limited key is `quota-big`
+(100,000/s). There are no Grafana screenshots: the monitor's Grafana needs a sign-in.
+
+**The interruption.** The Mac lost its connection to AWS for about 40 minutes just after
+the stack came up, and then the lab session ended. The author restarted the lab; the lab
+had stopped the six instances and started them again. The smoke test passed after that
+restart, and the runs started at 19:18 UTC. Nothing had reached the client before.
+
+### A1, L2: the noisy neighbour
+
+tenant-b at 300 ops/s (workload A, 16 threads) next to a 16-thread flooder:
+
+| Run (UTC) | Neighbour accepted | Neighbour refused | tenant-b read / update p99 | tenant-b refused |
+| --- | ---: | ---: | ---: | ---: |
+| tenant-b alone, 5 min (19:35–19:40) | — | — | 8.8 / 16.9 ms | 0 |
+| unlimited neighbour (`ops`), 5 min (19:30–19:35) | 1,261/s | 0 | 13.8 / 58.0 ms | 0 |
+| tenant-a at 100/s, burst 50, 10 min (19:20–19:30) | **99.98/s** | 54.8% | 12.8 / 24.6 ms | **0** |
+
+- **tenant-a is held to its quota:** 99.98/s, where the same flooder unlimited got 1,261/s.
+  Its client got 72,841 429s, retried 66,574 times and gave up on 6,267 requests.
+- **`ClientThrottled` fired for tenant-a only,** from 19:26:19, 5.5 minutes into the run,
+  until the run ended.
+- **Without a quota, the neighbour costs tenant-b's writes 3.4 times their p99** (58.0
+  against 16.9 ms). Held to 100/s, it costs +45% (24.6 ms), and +45% on reads (12.8 against
+  8.8 ms). That misses the spec's "within 20% of alone" too, but unlike the local run there
+  were **no refusals for tenant-b**, so its own bucket never ran dry here. What remains is
+  likely load: the neighbour still gets its 100 accepted requests a second (half of them
+  writes), a third more than tenant-b's own 300, on t3.small nodes. A neighbour at a steady
+  100/s without a quota would separate the two; it was not run.
+- **`ReadLatencyHigh` started firing at 19:26** and stayed on to the end. Its SLI is the
+  coordinator's read p99 over all keys (15 ms). The likely cause in L2 is tenant-a's
+  requests that waited up to 25 ms for a token and then went through: they count in the same
+  p99. Later, A2's 3,200 ops/s raised it for real. Not verified (the monitor went with the
+  stack), but it is a design point: see the conclusions.
+
+### A1, L3: four processes on tenant-b, twice the quota
+
+Four processes, 16 threads and `target=200` each, reads only, 3 minutes per mode:
+
+| Mode | Accepted | Per process | Requests refused | Failed after 3 retries |
+| --- | ---: | --- | ---: | ---: |
+| `off` | 400.0/s | 99.7–100.5 | 74.1% | 27,836 |
+| `auto` | 356.3/s | 89.1–89.2 | **0.70%** (450, all in the first 10 s) | 47 |
+
+- **The key never gets more than its quota** (400.0/s with `off`).
+- **`auto` meets the spec's "< 1%" in AWS:** 450 refusals over the run, all before +10 s,
+  none after (the 5-second series in `aws-prometheus-extra.txt`). Locally the same start
+  cost 1.2%. One difference: for the first 10 s the coordinator counted **5** instances, the
+  four new processes and L2's last process (whose requests carry no instance ID and count as
+  one), so the new processes started a little slower. The startup miss accepted for L3 is
+  therefore real but smaller here.
+
+### A2: L6 in AWS, the limiter's cost
+
+**Throughput with and without the limiter's path.** Workload B, 64 threads, 120 s each, in
+this order:
+
+| Run | Key | Throughput | Read p99 | Coordinator CPU |
+| --- | --- | ---: | ---: | ---: |
+| 1 | `ops`, no quota | 3,206 ops/s | 43.6 ms | 1.18 of 2 cores |
+| 2 | `quota-big`, 100,000/s | 3,208 ops/s | 43.3 ms | 1.21 |
+| 3 | `ops` again | 3,277 ops/s | 42.1 ms | 1.21 |
+
+The limiter's run is within 0.1% of the first and 2.1% below the third. The spread between
+the two runs without it (+2.2%) is larger than any difference the limiter makes, as the
+profile (0.2–0.3% of the CPU) predicts. **No measurable cost.** One caveat: the coordinator
+used about 60% of its two vCPUs, so this is not "near its saturation"; the t3.small client
+or the nodes set the ceiling. At saturation the limiter's 0.3% of CPU would cost at most
+about 0.3% of throughput.
+
+**429 floods.** tenant-b at 300 reads/s while tenant-a floods with more and more threads
+(60 s each):
+
+| tenant-a threads | tenant-a 429s/s | Coordinator CPU | tenant-b accepted | tenant-b read p99 |
+| ---: | ---: | ---: | ---: | ---: |
+| — | 0 | 0.20 cores | 300.0/s | 4.4 ms |
+| 4 | 20 | 0.26 | 300.0/s | 3.5 ms |
+| 16 | 127 | 0.26 | 300.0/s | 4.1 ms |
+| 64 | 546 | 0.32 | 300.0/s | 3.2 ms |
+| 256 | 2,268 | 0.49 | 300.0/s | 4.5 ms |
+
+- **A refusal costs about 0.11 cores per 1,000 429s a second** (from 127 to 2,268 a second,
+  the CPU rose by 0.23 cores; tenant-a's 100 accepted a second are the same in both), about
+  110 µs of CPU per 429. A served request costs about 370 µs here (1.2 cores at 3,200 a
+  second), so a refusal is about a third of a request: most of it is HTTP and the key check,
+  which a refusal pays too.
+- **tenant-b's p99 did not move** at any level, up to 2,268 refusals a second (3.2–4.5 ms
+  against 4.4 ms without a flood), and it lost nothing. The rate at which it would move is
+  above what one t3.small client could send.
+
+### Cost (task 8.4)
+
+The app stack existed 1.70 h (18:19–20:01 UTC); the lab had its instances stopped for part
+of that, between the end of the first lab session and 19:16. Estimated as in
+`docs/m5/cost.md` (not billed yet):
+
+| Item | Estimate |
+| --- | ---: |
+| Instances: one t3.medium and five t3.small, at most 1.7 h × $0.146/h | ≈ $0.20–0.25 |
+| Data between AZs: 40 minutes of load, scaled from M5 session 1's $0.44 for about an hour | ≈ $0.25–0.30 |
+| Public addresses, volumes, CPU credits | ≈ $0.05 |
+| **The session** | **≈ $0.50–0.60** |
+
+The three new secrets (`tenant-a-key`, `tenant-b-key`, `quota-big-key`) cost $0.40 a month
+each while they exist; whether to delete them is the author's call.
+
+## Conclusions (task 9.1)
+
+**Which algorithm, and why.** A token bucket per key, on the coordinator, with a bounded
+delay of 25 ms (ADRs 0045, 0046, 0052). L1s showed what the alternatives do with the same
+quota: the fixed window lets 200 through in 20 ms at its edge and sends every refused client
+back at the same instant; the sliding log is exact but keeps a timestamp per request; the
+leaky bucket as a queue holds requests for up to half a second. The token bucket allows the
+burst a quota names and nothing more, in a few words of state per key; the 25 ms delay
+turns the edge of the bucket into a short wait instead of a refusal. Its cost is too small to
+measure: 0.2–0.3% of the coordinator's CPU in the local profile, and no throughput
+difference in AWS beyond the 2% between two identical runs.
+
+**What the horizontally scaled client achieved.** With `kv.ratelimit=auto`, processes that
+share a key read the quota and the instance count from the coordinator's headers and split
+the quota between them. Four processes asking for twice the quota got 90% of it, evenly,
+with 0.7% of requests refused in AWS (1.2–1.4% locally, all in the first 10 s), against
+74% refused and 27,836 failed requests without coordination. Joins and leaves (L4) moved
+the pace within the coordinator's 10-second window, with no refusals after a leave.
+
+**What it costs and what it buys.** A neighbour held to 100/s cannot take the store away
+from another tenant: it got 99.98/s instead of 1,261/s, and a refusal costs about 110 µs of
+coordinator CPU, so even 2,268 refusals a second left the other tenant untouched. The
+remaining effect on the other tenant (+45% p99 next to a capped neighbour, against 3.4 times
+next to an unlimited one) is the capped neighbour's own admitted load.
+
+**What did not meet the spec, and stays open:**
+
+- `auto` refuses 0.7–1.4% of requests when several processes start in the same second
+  (accepted by the author, L3).
+- "tenant-b within 20% of alone" next to a capped neighbour: +45% in AWS, and locally
+  tenant-b's own bucket made the tail. Neither run separates the neighbour's admitted load
+  from the limiter.
+- The store's latency SLI counts requests that waited for a token. A key being throttled
+  can then raise the store-wide p99 and fire `ReadLatencyHigh` (likely in AWS L2). Measuring
+  the SLI after the quota step, or excluding paced requests, would keep the SLI about the
+  store. Not changed: it is a design change for a new ADR.

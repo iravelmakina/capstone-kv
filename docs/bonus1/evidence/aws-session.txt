@@ -1,0 +1,60 @@
+Bonus 1, group 8: API throttling in AWS. Lab session of 2026-12-09 (times UTC).
+Claude Code (Opus 5.5) ran the commands from the Bonus 1 session, each AWS write after the
+author's "yes" relayed through the coordinating session (quoted in AGENT_WORKLOG.md).
+Credentials: profile academy (sts: assumed-role/voclabs). Account ID masked as <ACCOUNT_ID>.
+Plan: openspec/changes/bonus-throttling/tasks.md 8.1-8.4. A1 = L2 and L3; A2 = L6's
+throughput with and without the limiter, and the 429 floods. No quota changes during the
+session: the unlimited neighbour is the ops key, A2's limited key is quota-big (100000/s).
+
+== Release, keys, deploy (task 8.1)
+make release: 7050e0255ccd (branch claude/bonus1-throttling-9b1cf5, main merged in)
+  uploaded to s3://velmakina-kv-artifacts-<ACCOUNT_ID>/releases/7050e0255ccd/.
+make secrets (18:18): updated velmakina-kv/api-keys (9 keys; quotas: mcp and mcp-delete
+  20/20, tenant-a 100/50, tenant-b 400/100, quota-big 100000/100000), ops-key, probe-key,
+  monitoring; created velmakina-kv/tenant-a-key, tenant-b-key, quota-big-key.
+make up-app VERSION=7050e0255ccd BENCH=true MONITORING=true CONFIRM=yes:
+  change set 18:18:53, CREATE_COMPLETE 18:20:04. Coordinator t3.medium; nodes, monitor
+  and bench client t3.small. CacheMB 0 (off), W 2, ExpectedShards 2.
+make smoke-aws: passed (every node and shard reports 7050e0255ccd; create table, CREATE,
+  READ, EXISTS, DELETE, READ/EXISTS after delete).
+
+== An interruption
+18:21 make bench-aws: the Mac could not reach cloudformation.us-east-1.amazonaws.com
+  ("Could not connect to the endpoint URL") until about 19:03, when the target gave up
+  after the CLI's retries. Nothing had been uploaded or sent to the client.
+19:13 the network was back, but every call was refused: explicit deny by the policy
+  voc-cancel-cred, which AWS Academy attaches when a lab session ends. The stack was left
+  as it was; the lab stopped its instances.
+The author started the lab again and refreshed the credentials. All six instances were
+  running again from 19:16:06 (LaunchTime after the lab's restart); stack CREATE_COMPLETE.
+make smoke-aws (19:18): passed again, after the stop and start.
+
+== The runs (tasks 8.2, 8.3)
+make bench-aws VERSION=7050e0255ccd BENCH_SCRIPT=throttle-aws.sh BENCH_DESC="Bonus 1
+  throttling" BENCH_ARGS="load l2 l3 a2 floods" LABEL=bonus1
+SSM command started 19:18:32.
+SSM status Success; throttle-aws.sh ran 19:18:36 - 19:58:21. Its output, masked:
+  docs/bonus1/evidence/aws-bench-output.txt (each run's UTC window as epoch seconds and
+  one line per kvbench process). Also in s3://velmakina-kv-artifacts-<ACCOUNT_ID>/
+  bench-results/7050e0255ccd/20261209T195822Z-bonus1.txt.
+  load 19:18:36, 100,000 records in 2m12.6s (754/s)
+  l2-quota 19:20:49-19:30:49, l2-noquota -19:35:49, l2-alone -19:40:49
+  l3-auto 19:40:49-19:43:49, l3-off 19:44:05-19:47:05
+  a2-noquota 19:47:21-19:49:21, a2-quota -19:51:21, a2-noquota2 -19:53:21
+  flood0 19:53:21-19:54:21, flood4, flood16, flood64, flood256 (60 s each) -19:58:21
+
+== Rows (task 8.2, 8.3)
+python3 scripts/throttle-rows.py <the result file> with make prometheus (SSM port
+  forwarding to the monitor), 19:58-19:59: docs/bonus1/evidence/aws-rows.tsv.
+Alert states, L3's first minute in 5 s steps, and the coordinator's CPU during the floods:
+  docs/bonus1/evidence/aws-prometheus-extra.txt.
+No Grafana screenshots: the monitor's Grafana needs a sign-in (anonymous access off), and
+  Claude Code does not enter passwords. The figures come from the same Prometheus.
+
+== Teardown (task 8.4)
+make down-app: DeleteStack 19:59:20, velmakina-kv-app deleted 20:01:23.
+Left: velmakina-kv-network, velmakina-kv-artifacts (and the lab's own stack). The three new
+  secrets (tenant-a-key, tenant-b-key, quota-big-key) are kept: deleting them is a separate
+  write, left to the author.
+App stack lifetime 18:19:26 - 20:01:23 (1.70 h); its instances were stopped by the lab
+  from the end of the first lab session (some time before 19:13; not recorded) until 19:16.
