@@ -23,7 +23,7 @@ APP_STACK       := velmakina-kv-app
 VERSION  ?= $(shell git rev-parse --short=12 HEAD)
 CFNLINT  := $(if $(wildcard .venv/bin/cfn-lint),.venv/bin/cfn-lint,cfn-lint)
 
-.PHONY: help whoami lint diff up down drift verify rebuild test keys local-up local-down local-seed local-join local-leave autoscale autoscale-local alertmanager ops-key ops-image ops-agent ops-approve ops-eval analyst-key analyst-image ask _ask analyst-seed analyst-eval _analyst-eval bench-profile rebuild-replica smoke \
+.PHONY: help whoami lint diff up down drift verify rebuild test keys local-up local-down local-seed local-join local-leave autoscale autoscale-local alertmanager ops-key quota-key ops-image ops-agent ops-approve ops-eval analyst-key analyst-image ask _ask analyst-seed analyst-eval _analyst-eval bench-profile rebuild-replica smoke \
         up-artifacts release up-app down-app app-url smoke-aws smoke-replica bench-aws secrets rotate-keys monitoring-images monitoring-check grafana prometheus
 
 help:            ## list targets
@@ -281,7 +281,8 @@ secrets:         ## create/update the velmakina-kv/* secrets from secrets/ (auth
 	@set -euo pipefail; \
 	python3 -c 'import json, os; r = lambda f: open(f).read().strip() if os.path.exists(f) else ""; json.dump({k: r(f) for k, f in [("telegram_token", "secrets/telegram/telegram_token"), ("telegram_chat_id", "secrets/telegram/telegram_chat_id"), ("grafana_password", "secrets/grafana_password")]}, open("secrets/monitoring.json", "w"))'; \
 	chmod 600 secrets/monitoring.json; \
-	for pair in api-keys:secrets/api-keys.json ops-key:secrets/ops.key probe-key:secrets/probe.key monitoring:secrets/monitoring.json; do \
+	for pair in api-keys:secrets/api-keys.json ops-key:secrets/ops.key probe-key:secrets/probe.key monitoring:secrets/monitoring.json \
+	            tenant-a-key:secrets/tenant-a.key tenant-b-key:secrets/tenant-b.key quota-big-key:secrets/quota-big.key; do \
 	  name=velmakina-kv/$${pair%%:*} file=$${pair#*:}; \
 	  test -s "$$file" || { echo "$$file missing: run make keys"; exit 1; }; \
 	  if $(AWS) secretsmanager describe-secret --secret-id $$name >/dev/null 2>&1; then \
@@ -418,6 +419,14 @@ analyst-key:     ## Bonus 2: add the analyst's read-only key to secrets/ (if mis
 	  jq --arg h "$$h" '. + [{"name":"analyst","sha256":$$h,"scopes":["read"]}]' secrets/api-keys.json > secrets/api-keys.json.new; \
 	  cp secrets/api-keys.json.new secrets/api-keys.json && rm -f secrets/api-keys.json.new; chmod 644 secrets/api-keys.json; \
 	  echo "added key analyst (read scope); the local coordinator reloads it within 5 s"; }
+
+quota-key:       ## Bonus 1: add the quota-big key (read, write; 100000/s, burst 100000) to secrets/ (if missing)
+	@test -s secrets/quota-big.key && echo "secrets/quota-big.key exists" || { \
+	  umask 077; v=$$(openssl rand -hex 32); printf '%s' "$$v" > secrets/quota-big.key; \
+	  h=$$(printf '%s' "$$v" | openssl dgst -sha256 -r | cut -d' ' -f1); \
+	  jq --arg h "$$h" '. + [{"name":"quota-big","sha256":$$h,"scopes":["read","write"],"quota":{"rate":100000,"burst":100000}}]' secrets/api-keys.json > secrets/api-keys.json.new; \
+	  cp secrets/api-keys.json.new secrets/api-keys.json && rm -f secrets/api-keys.json.new; chmod 644 secrets/api-keys.json; \
+	  echo "added key quota-big (read, write; quota 100000/s); the local coordinator reloads it within 5 s"; }
 
 analyst-image:
 	docker build -f cmd/kvanalyst/Dockerfile -t kvanalyst:local .

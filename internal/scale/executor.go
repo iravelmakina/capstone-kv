@@ -69,9 +69,11 @@ type Executor struct {
 	last       string // the last decision told, so a repeated one isn't sent again
 }
 
-// Queries the executor reads (ADR-0032).
+// Queries the executor reads (ADR-0032). The rate counts only requests routed to a shard:
+// a key refused by its quota (429, shard="") doesn't hold off a scale-in (Bonus 1,
+// ADR-0052 decision 5), nor do 401s and 403s.
 const (
-	rateQuery  = `sum(rate(kv_requests_total[10m]))`
+	rateQuery  = `sum(rate(kv_requests_total{shard!=""}[10m]))`
 	holdsQuery = `sum(increase(kv_write_hold_seconds_count[5m]))`
 )
 

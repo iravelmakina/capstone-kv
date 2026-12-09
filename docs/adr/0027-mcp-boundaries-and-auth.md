@@ -6,6 +6,8 @@
 - Date: 2026-11-27
 - Superseded in part by ADR-0040: the coordinator's internal API moves to a port of its own,
   open only to the replicas; forgetting a set moves to the admin API.
+- Per-key rate limiting, left here to Bonus 1 ("throttling is Bonus 1"), is decided in
+  ADR-0046 (quotas) and ADR-0047 (clients).
 
 ## Context
 

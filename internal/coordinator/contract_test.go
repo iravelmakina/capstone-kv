@@ -190,6 +190,30 @@ func contract(t *testing.T, withCache bool) {
 		}
 	}
 
+	// Quotas (Bonus 1): every public operation documents the 429 a key over its quota gets,
+	// whatever its scope or the item. "throttled" spends its one token, then every request
+	// is refused (the next token is 100 s away).
+	send("GET", k+"/v1/tables", "", "throttled-key")
+	throttled := map[string]bool{}
+	for _, s := range steps {
+		if throttled[s.op] || !strings.HasPrefix(s.url, r+"/v1/") {
+			continue // health and version have no key and are never limited
+		}
+		throttled[s.op] = true
+		code, body := send(s.method, k+strings.TrimPrefix(s.url, r), s.body, "throttled-key")
+		if code != 429 || !documented[s.op][429] {
+			t.Errorf("%s %s with a key over its quota -> %d (429 documented: %v)", s.method, s.url, code, documented[s.op][429])
+		}
+		if s.method != "HEAD" && !strings.Contains(body, `"retryAfterMs":`) {
+			t.Errorf("%s %s: 429 body %q has no retryAfterMs", s.method, s.url, body)
+		}
+	}
+	for op := range documented {
+		if op != "health" && op != "healthLive" && op != "healthReady" && op != "version" && !throttled[op] {
+			t.Errorf("operation %s was not sent with a key over its quota", op)
+		}
+	}
+
 	for op := range documented {
 		if !exercised[op] {
 			t.Errorf("operation %s is in openapi.yaml but not exercised by this test", op)

@@ -1,0 +1,55 @@
+Using request distribution 'zipfian' a keyrange of [0 100000]
+***************** properties *****************
+"scanproportion"="0"
+"operationcount"="100000000"
+"kv.url"="http://localhost:8080"
+"insertproportion"="0"
+"insertorder"="hashed"
+"dotransactions"="true"
+"readallfields"="true"
+"updateproportion"="0.5"
+"threadcount"="16"
+"requestdistribution"="zipfian"
+"target"="300"
+"fieldlength"="100"
+"recordcount"="100000"
+"table"="usertable"
+"writeallfields"="true"
+"fieldcount"="10"
+"readproportion"="0.5"
+"command"="run"
+"workload"="core"
+**********************************************
+READ   - Takes(s): 10.0, Count: 1266, OPS: 127.1, Avg(us): 2519, Min(us): 390, Max(us): 47167, 50th(us): 1764, 90th(us): 4783, 95th(us): 6499, 99th(us): 11223, 99.9th(us): 25999, 99.99th(us): 47167
+TOTAL  - Takes(s): 10.0, Count: 2517, OPS: 252.8, Avg(us): 60543, Min(us): 390, Max(us): 570879, 50th(us): 6267, 90th(us): 240383, 95th(us): 286207, 99th(us): 357119, 99.9th(us): 548863, 99.99th(us): 570879
+UPDATE - Takes(s): 9.9, Count: 1251, OPS: 126.1, Avg(us): 119263, Min(us): 1788, Max(us): 570879, 50th(us): 68223, 90th(us): 286207, 95th(us): 320255, 99th(us): 394495, 99.9th(us): 559615, 99.99th(us): 570879
+READ   - Takes(s): 20.0, Count: 2536, OPS: 127.1, Avg(us): 2620, Min(us): 378, Max(us): 142335, 50th(us): 1762, 90th(us): 4799, 95th(us): 6627, 99th(us): 11711, 99.9th(us): 47167, 99.99th(us): 142335
+TOTAL  - Takes(s): 20.0, Count: 5011, OPS: 251.1, Avg(us): 62340, Min(us): 378, Max(us): 587775, 50th(us): 6451, 90th(us): 246527, 95th(us): 296447, 99th(us): 378879, 99.9th(us): 557567, 99.99th(us): 587263
+UPDATE - Takes(s): 19.9, Count: 2475, OPS: 124.3, Avg(us): 123531, Min(us): 1693, Max(us): 587775, 50th(us): 66495, 90th(us): 297471, 95th(us): 333311, 99th(us): 440575, 99.9th(us): 585727, 99.99th(us): 587775
+READ   - Takes(s): 30.0, Count: 3679, OPS: 122.8, Avg(us): 2552, Min(us): 378, Max(us): 142335, 50th(us): 1753, 90th(us): 4847, 95th(us): 6627, 99th(us): 10887, 99.9th(us): 25999, 99.99th(us): 142335
+TOTAL  - Takes(s): 30.0, Count: 7368, OPS: 245.9, Avg(us): 64000, Min(us): 378, Max(us): 587775, 50th(us): 6703, 90th(us): 251775, 95th(us): 299263, 99th(us): 372479, 99.9th(us): 542207, 99.99th(us): 587263
+UPDATE - Takes(s): 29.9, Count: 3689, OPS: 123.3, Avg(us): 125282, Min(us): 1693, Max(us): 587775, 50th(us): 66047, 90th(us): 299263, 95th(us): 332799, 99th(us): 432639, 99.9th(us): 559615, 99.99th(us): 587775
+READ   - Takes(s): 40.0, Count: 5006, OPS: 125.3, Avg(us): 2527, Min(us): 378, Max(us): 168447, 50th(us): 1772, 90th(us): 4807, 95th(us): 6451, 99th(us): 10319, 99.9th(us): 25999, 99.99th(us): 142335
+TOTAL  - Takes(s): 40.0, Count: 10025, OPS: 250.9, Avg(us): 63178, Min(us): 378, Max(us): 592895, 50th(us): 6579, 90th(us): 247167, 95th(us): 296447, 99th(us): 378879, 99.9th(us): 536063, 99.99th(us): 587775
+UPDATE - Takes(s): 39.9, Count: 5019, OPS: 125.7, Avg(us): 123673, Min(us): 1693, Max(us): 592895, 50th(us): 64447, 90th(us): 296447, 95th(us): 331007, 99th(us): 445183, 99.9th(us): 559615, 99.99th(us): 587775
+READ   - Takes(s): 50.0, Count: 6155, OPS: 123.2, Avg(us): 2525, Min(us): 378, Max(us): 168447, 50th(us): 1802, 90th(us): 4899, 95th(us): 6403, 99th(us): 10287, 99.9th(us): 25935, 99.99th(us): 142335
+TOTAL  - Takes(s): 50.0, Count: 12346, OPS: 247.1, Avg(us): 64116, Min(us): 378, Max(us): 686591, 50th(us): 6655, 90th(us): 246527, 95th(us): 298495, 99th(us): 431103, 99.9th(us): 585727, 99.99th(us): 684543
+UPDATE - Takes(s): 49.9, Count: 6191, OPS: 124.0, Avg(us): 125349, Min(us): 1693, Max(us): 686591, 50th(us): 66239, 90th(us): 298239, 95th(us): 336383, 99th(us): 484607, 99.9th(us): 625663, 99.99th(us): 684543
+2026/12/09 15:03:31 request failed (1): PUT http://localhost:8080/v1/tables/usertable/items/user6875483487649451976: status 500 {"error":"shard shard-1: write failed: store stopped accepting writes: a write failed (sync /data/shard/data.log: input/output error) and the log could not be cut back (truncate /data/shard/data.log:
+2026/12/09 15:03:31 request failed (2): PUT http://localhost:8080/v1/tables/usertable/items/user6207127752428674350: status 500 {"error":"shard shard-1: write failed: store stopped accepting writes: a write failed (sync /data/shard/data.log: input/output error) and the log could not be cut back (truncate /data/shard/data.log:
+2026/12/09 15:03:31 request failed (3): PUT http://localhost:8080/v1/tables/usertable/items/user6342200556904458553: status 500 {"error":"shard shard-1: write failed: store stopped accepting writes: a write failed (sync /data/shard/data.log: input/output error) and the log could not be cut back (truncate /data/shard/data.log:
+2026/12/09 15:03:31 request failed (4): PUT http://localhost:8080/v1/tables/usertable/items/user6174695457937768133: status 500 {"error":"shard shard-1: write failed: store stopped accepting writes: a write failed (sync /data/shard/data.log: input/output error) and the log could not be cut back (truncate /data/shard/data.log:
+2026/12/09 15:03:31 request failed (5): PUT http://localhost:8080/v1/tables/usertable/items/user6140215872795511484: status 500 {"error":"shard shard-1: write failed: store stopped accepting writes: a write failed (sync /data/shard/data.log: input/output error) and the log could not be cut back (truncate /data/shard/data.log:
+2026/12/09 15:03:31 request failed (6): PUT http://localhost:8080/v1/tables/usertable/items/user6915752001513104190: status 500 {"error":"shard shard-1: write failed: store stopped accepting writes: a write failed (sync /data/shard/data.log: input/output error) and the log could not be cut back (truncate /data/shard/data.log:
+2026/12/09 15:03:31 request failed (7): PUT http://localhost:8080/v1/tables/usertable/items/user6898227985186083322: status 500 {"error":"shard shard-3: write failed: store stopped accepting writes: a write failed (sync /data/shard/data.log: input/output error) and the log could not be cut back (truncate /data/shard/data.log:
+2026/12/09 15:03:31 request failed (8): PUT http://localhost:8080/v1/tables/usertable/items/user6197655459753528835: status 500 {"error":"shard shard-3: write failed: store stopped accepting writes: a write failed (sync /data/shard/data.log: input/output error) and the log could not be cut back (truncate /data/shard/data.log:
+2026/12/09 15:03:31 request failed (9): PUT http://localhost:8080/v1/tables/usertable/items/user6321916766391195750: status 500 {"error":"shard shard-3: write failed: store stopped accepting writes: a write failed (sync /data/shard/data.log: input/output error) and the log could not be cut back (truncate /data/shard/data.log:
+2026/12/09 15:03:31 request failed (10): PUT http://localhost:8080/v1/tables/usertable/items/user6837218283972021754: status 500 {"error":"shard shard-3: write failed: store stopped accepting writes: a write failed (sync /data/shard/data.log: input/output error) and the log could not be cut back (truncate /data/shard/data.log:
+**********************************************
+run finished, takes 59.998s
+READ   - Takes(s): 60.0, Count: 7367, OPS: 122.9, Avg(us): 3697, Min(us): 378, Max(us): 168447, 50th(us): 1891, 90th(us): 6135, 95th(us): 10255, 99th(us): 35871, 99.9th(us): 90623, 99.99th(us): 142335
+READ_ERROR - Takes(s): 0.0, Count: 8, OPS: 16276.7, Avg(us): 21607, Min(us): 13928, Max(us): 30575, 50th(us): 21791, 90th(us): 25151, 95th(us): 30575, 99th(us): 30575, 99.9th(us): 30575, 99.99th(us): 30575
+TOTAL  - Takes(s): 60.0, Count: 14530, OPS: 242.3, Avg(us): 64919, Min(us): 378, Max(us): 1021951, 50th(us): 7683, 90th(us): 246271, 95th(us): 299775, 99th(us): 440575, 99.9th(us): 660479, 99.99th(us): 964095
+UPDATE - Takes(s): 59.9, Count: 7163, OPS: 119.6, Avg(us): 127885, Min(us): 1693, Max(us): 1021951, 50th(us): 67007, 90th(us): 300543, 95th(us): 343039, 99th(us): 508159, 99.9th(us): 871423, 99.99th(us): 964095
+UPDATE_ERROR - Takes(s): 1.2, Count: 291, OPS: 238.4, Avg(us): 37684, Min(us): 1244, Max(us): 1366015, 50th(us): 27567, 90th(us): 43679, 95th(us): 70719, 99th(us): 136319, 99.9th(us): 1366015, 99.99th(us): 1366015
+throttling: 429s 38, retries 38, failed after 3 retries 0, waited 1.549s, last pace off

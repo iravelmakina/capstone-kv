@@ -441,3 +441,146 @@ tests:
       - eval_time: 19m
         alertname: ScaleInLatencyOk
         exp_alerts: []
+
+  # --- Bonus 1: quotas (ADR-0046, ADR-0052 decisions 5 and 6) ---
+
+  # ADR-0046's example: 500 requests/s, 20% of them 5xx, while tenant-a is refused 4,500
+  # times a second. Without the 429s in the total the SLI reads 20% and the fast burn pages;
+  # with them it would read 2% and stay quiet.
+  - interval: 15s
+    input_series:
+      - series: 'kv_requests_total{op="read",code="200",shard="shard-1",principal="ops"}'
+        values: "0+6000x40"
+      - series: 'kv_requests_total{op="read",code="503",shard="shard-1",principal="ops"}'
+        values: "0+1500x40"
+      - series: 'kv_requests_total{op="read",code="429",shard="",principal="tenant-a"}'
+        values: "0+67500x40"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: ErrorBudgetFastBurn
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: Error budget burning fast
+              description: "Over 10% of requests fail, over both 5 min and 1 min (runbook: ErrorBudgetFastBurn)."
+    promql_expr_test:
+      - expr: kv:availability:ratio_rate5m
+        eval_time: 6m
+        exp_samples:
+          - labels: kv:availability:ratio_rate5m
+            value: 0.8
+
+  # The same with 4,500 requests/s without a valid key (401): left out the same way.
+  - interval: 15s
+    input_series:
+      - series: 'kv_requests_total{op="read",code="200",shard="shard-1",principal="ops"}'
+        values: "0+6000x40"
+      - series: 'kv_requests_total{op="read",code="503",shard="shard-1",principal="ops"}'
+        values: "0+1500x40"
+      - series: 'kv_requests_total{op="read",code="401",shard="",principal="-"}'
+        values: "0+67500x40"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: ErrorBudgetFastBurn
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: Error budget burning fast
+              description: "Over 10% of requests fail, over both 5 min and 1 min (runbook: ErrorBudgetFastBurn)."
+
+  # 429s alone: the store is fine. Only ClientThrottled fires, for tenant-a alone (sending
+  # 500/s against its 100/s: 80% refused); tenant-b, within its quota, and ops stay quiet.
+  - interval: 15s
+    input_series:
+      - series: 'kv_requests_total{op="read",code="200",shard="shard-1",principal="ops"}'
+        values: "0+7500x60"
+      - series: 'kv_requests_total{op="read",code="200",shard="shard-1",principal="tenant-a"}'
+        values: "0+1500x60"
+      - series: 'kv_requests_total{op="read",code="429",shard="",principal="tenant-a"}'
+        values: "0+6000x60"
+      - series: 'kv_requests_total{op="write",code="200",shard="shard-1",principal="tenant-b"}'
+        values: "0+4500x60"
+      - series: 'kv_requests_total{op="write",code="429",shard="",principal="tenant-b"}'
+        values: "0+15x60"
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: ErrorBudgetFastBurn
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: ErrorBudgetSpent
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: ClientThrottled
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: ClientThrottled
+        exp_alerts:
+          - exp_labels: { severity: info, principal: tenant-a }
+            exp_annotations:
+              summary: "Key tenant-a is over its quota"
+              description: "80% of tenant-a's requests answered 429 over 5 minutes, and over 10% in the last minute too (runbook: ClientThrottled)."
+
+  # The spec's short burst: tenant-a sends 500/s for 30 s (400/s refused), then 90/s, all
+  # accepted. ClientThrottled never fires. (The 5-minute share alone would stay above 10%
+  # for 4m55s, just short of "for: 5m"; the next case shows what the 1-minute window adds.)
+  - interval: 15s
+    input_series:
+      - series: 'kv_requests_total{op="read",code="200",shard="shard-1",principal="tenant-a"}'
+        values: "0+1500x2 4350+1350x60"
+      - series: 'kv_requests_total{op="read",code="429",shard="",principal="tenant-a"}'
+        values: "0+6000x2 12000+0x60"
+    alert_rule_test:
+      - { eval_time: 2m, alertname: ClientThrottled, exp_alerts: [] }
+      - { eval_time: 5m, alertname: ClientThrottled, exp_alerts: [] }
+      - { eval_time: 5m15s, alertname: ClientThrottled, exp_alerts: [] }
+      - { eval_time: 5m30s, alertname: ClientThrottled, exp_alerts: [] }
+      - { eval_time: 5m45s, alertname: ClientThrottled, exp_alerts: [] }
+      - { eval_time: 12m, alertname: ClientThrottled, exp_alerts: [] }
+
+  # A 60 s burst, then 90/s: the 5-minute share stays above 10% for about 6 minutes, which
+  # would fire an alert on it alone; the 1-minute share drops under 10% a minute after the
+  # burst, so ClientThrottled doesn't fire (ADR-0052 decision 6).
+  - interval: 15s
+    input_series:
+      - series: 'kv_requests_total{op="read",code="200",shard="shard-1",principal="tenant-a"}'
+        values: "0+1500x4 7350+1350x60"
+      - series: 'kv_requests_total{op="read",code="429",shard="",principal="tenant-a"}'
+        values: "0+6000x4 24000+0x60"
+    alert_rule_test:
+      - { eval_time: 5m30s, alertname: ClientThrottled, exp_alerts: [] }
+      - { eval_time: 5m45s, alertname: ClientThrottled, exp_alerts: [] }
+      - { eval_time: 6m, alertname: ClientThrottled, exp_alerts: [] }
+
+  # A key almost idle: 0.4 requests/s, half refused, for 12 minutes. Below the 1 request/s
+  # guard, so no ClientThrottled.
+  - interval: 15s
+    input_series:
+      - series: 'kv_requests_total{op="read",code="200",shard="shard-1",principal="tenant-a"}'
+        values: "0+3x60"
+      - series: 'kv_requests_total{op="read",code="429",shard="",principal="tenant-a"}'
+        values: "0+3x60"
+    alert_rule_test:
+      - { eval_time: 12m, alertname: ClientThrottled, exp_alerts: [] }
+
+  # Refused requests are answered before routing (shard=""): the p99 and rate rules that
+  # scaling and the latency SLOs use have no series for them.
+  - interval: 15s
+    input_series:
+      - series: 'kv_request_duration_seconds_bucket{shard="",op="write",le="0.06"}'
+        values: "0+0x20"
+      - series: 'kv_request_duration_seconds_bucket{shard="",op="write",le="+Inf"}'
+        values: "0+100x20"
+      - series: 'kv_request_duration_seconds_count{shard="",op="write"}'
+        values: "0+100x20"
+      - series: 'kv_request_duration_seconds_bucket{shard="shard-1",op="write",le="0.06"}'
+        values: "0+30x20"
+      - series: 'kv_request_duration_seconds_bucket{shard="shard-1",op="write",le="+Inf"}'
+        values: "0+30x20"
+      - series: 'kv_request_duration_seconds_count{shard="shard-1",op="write"}'
+        values: "0+30x20"
+    promql_expr_test:
+      - expr: count(kv:request_duration_seconds:p99_2m) + count(kv:request_duration_seconds:p99_5m) + count(kv:requests:rate5m)
+        eval_time: 4m
+        exp_samples:
+          - labels: "{}"
+            value: 3

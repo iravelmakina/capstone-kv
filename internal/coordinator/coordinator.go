@@ -26,6 +26,7 @@ import (
 	"github.com/iravelmakina/capstone-kv/internal/cache"
 	"github.com/iravelmakina/capstone-kv/internal/health"
 	"github.com/iravelmakina/capstone-kv/internal/httpx"
+	"github.com/iravelmakina/capstone-kv/internal/quota"
 	"github.com/iravelmakina/capstone-kv/internal/ring"
 	"github.com/iravelmakina/capstone-kv/internal/shard"
 	"github.com/iravelmakina/capstone-kv/internal/store"
@@ -53,14 +54,17 @@ type Coordinator struct {
 	client  *http.Client // to the shards: keep-alive connections, short timeout
 	r       int          // replicas each read asks (R, ADR-0021)
 	metrics *coordMetrics
-	keys    *auth.Keyring // nil: no API keys required (tests and local runs without keys)
-	cache   *cache.Cache  // nil: the read cache is off, reads as in M5 (ADR-0049)
+	keys    *auth.Keyring  // nil: no API keys required (tests and local runs without keys)
+	limiter *quota.Limiter // the keys' quotas (Bonus 1, ADR-0046); set with keys
+	cache   *cache.Cache   // nil: the read cache is off, reads as in M5 (ADR-0049)
 
 	// afterAsk, if set (tests only), runs between a read's replica answers and its cache
 	// fill, so race tests can slip a write in between (ADR-0050 decision 6).
 	afterAsk func()
 
 	onListFetched func() // tests only: runs between a listing's fetch and its ownership check
+
+	sleep func(time.Duration) // tests only: replaces time.Sleep for a quota's delay
 }
 
 // New builds a coordinator. tables persists the registry; members tracks the replica

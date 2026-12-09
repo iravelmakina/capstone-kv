@@ -1,28 +1,34 @@
 # Recording rules for the SLIs and alert rules for capstone-kv (ADR-0025, ADR-0026,
 # ADR-0029, ADR-0030). Thresholds are the SLOs: availability 99% per hour, read p99 15 ms and
 # write p99 60 ms per shard over 5 minutes. Tested by rules_test.yml (promtool).
+#
+# Requests refused before routing (401, 403, 429: the client's doing, shard="") are left
+# out of the availability SLI, the error ratios and the budget alerts' traffic guard, in
+# the total too, so a client flooded with 429s can't dilute an outage (Bonus 1, ADR-0052
+# decision 5). The p99s and request rates count only requests routed to a shard.
 groups:
   - name: sli
     rules:
-      # Availability as the coordinator counts it: answers below 500 over all answers.
+      # Availability as the coordinator counts it: answers below 500 over all answers that
+      # weren't refused for the key or its quota.
       - record: kv:availability:ratio_rate5m
         expr: |
           1 - sum(rate(kv_requests_total{code=~"5.."}[5m]))
-            / clamp_min(sum(rate(kv_requests_total[5m])), 1e-9)
+            / clamp_min(sum(rate(kv_requests_total{code!~"401|403|429"}[5m])), 1e-9)
       # p99 per shard and operation, at the coordinator.
       - record: kv:request_duration_seconds:p99_5m
         expr: |
           histogram_quantile(0.99,
-            sum by (shard, op, le) (rate(kv_request_duration_seconds_bucket{op=~"read|write"}[5m])))
+            sum by (shard, op, le) (rate(kv_request_duration_seconds_bucket{op=~"read|write",shard!=""}[5m])))
       - record: kv:requests:rate5m
-        expr: sum by (shard, op) (rate(kv_request_duration_seconds_count{op=~"read|write"}[5m]))
+        expr: sum by (shard, op) (rate(kv_request_duration_seconds_count{op=~"read|write",shard!=""}[5m]))
       # Autoscaling inputs (ADR-0032): p99 over 2 minutes at the coordinator, the shard's own
       # latency (writes: its leader's, commit wait included; reads: its slowest replica's),
       # and the shard's request rate.
       - record: kv:request_duration_seconds:p99_2m
         expr: |
           histogram_quantile(0.99,
-            sum by (shard, op, le) (rate(kv_request_duration_seconds_bucket{op=~"read|write"}[2m])))
+            sum by (shard, op, le) (rate(kv_request_duration_seconds_bucket{op=~"read|write",shard!=""}[2m])))
       - record: kv:leader_write_seconds:p99_2m
         expr: |
           histogram_quantile(0.99, sum by (shard, le) (
@@ -34,13 +40,24 @@ groups:
             sum by (shard, replica, le) (rate(kv_replica_request_duration_seconds_bucket{op="read"}[2m]))))
       - record: kv:shard_requests:rate2m
         expr: sum by (shard) (rate(kv_requests_total{shard!=""}[2m]))
-      # The 5xx share over the windows the burn-rate alerts use.
+      # The 5xx share over the windows the burn-rate alerts use, of requests not refused
+      # for the key or its quota.
       - record: kv:errors:ratio_rate1m
-        expr: sum(rate(kv_requests_total{code=~"5.."}[1m])) / clamp_min(sum(rate(kv_requests_total[1m])), 1e-9)
+        expr: sum(rate(kv_requests_total{code=~"5.."}[1m])) / clamp_min(sum(rate(kv_requests_total{code!~"401|403|429"}[1m])), 1e-9)
       - record: kv:errors:ratio_rate5m
-        expr: sum(rate(kv_requests_total{code=~"5.."}[5m])) / clamp_min(sum(rate(kv_requests_total[5m])), 1e-9)
+        expr: sum(rate(kv_requests_total{code=~"5.."}[5m])) / clamp_min(sum(rate(kv_requests_total{code!~"401|403|429"}[5m])), 1e-9)
+      # Each key's share of requests refused by its quota (Bonus 1), for ClientThrottled and
+      # the dashboard.
+      - record: kv:throttled:ratio_rate5m
+        expr: |
+          sum by (principal) (rate(kv_requests_total{code="429"}[5m]))
+            / clamp_min(sum by (principal) (rate(kv_requests_total[5m])), 1e-9)
+      - record: kv:throttled:ratio_rate1m
+        expr: |
+          sum by (principal) (rate(kv_requests_total{code="429"}[1m]))
+            / clamp_min(sum by (principal) (rate(kv_requests_total[1m])), 1e-9)
       - record: kv:errors:ratio_rate1h
-        expr: sum(rate(kv_requests_total{code=~"5.."}[1h])) / clamp_min(sum(rate(kv_requests_total[1h])), 1e-9)
+        expr: sum(rate(kv_requests_total{code=~"5.."}[1h])) / clamp_min(sum(rate(kv_requests_total{code!~"401|403|429"}[1h])), 1e-9)
 
   - name: kv
     rules:
@@ -222,7 +239,7 @@ groups:
       - alert: ErrorBudgetFastBurn
         expr: |
           kv:errors:ratio_rate5m > 0.10 and kv:errors:ratio_rate1m > 0.10
-          and on() sum(rate(kv_requests_total[5m])) >= 1
+          and on() sum(rate(kv_requests_total{code!~"401|403|429"}[5m])) >= 1
         labels: { severity: critical }
         annotations:
           summary: Error budget burning fast
@@ -231,11 +248,25 @@ groups:
       - alert: ErrorBudgetSpent
         expr: |
           kv:errors:ratio_rate1h > 0.01
-          and on() sum(rate(kv_requests_total[5m])) >= 1
+          and on() sum(rate(kv_requests_total{code!~"401|403|429"}[5m])) >= 1
         labels: { severity: warning }
         annotations:
           summary: The hour's error budget is spent
           description: "Over 1% of requests failed in the last hour; the SLO is 99% (runbook: ErrorBudgetSpent)."
+
+      # A key over its quota (Bonus 1, ADR-0046, ADR-0052 decision 6): more than 10% of its
+      # requests answered 429 over 5 minutes and over the last minute, for 5 minutes, at
+      # >= 1 request/s. The 1 m window ends it soon after the client slows down, so a short
+      # burst doesn't fire it. Info: the store is fine; the client or its quota needs a look.
+      - alert: ClientThrottled
+        expr: |
+          kv:throttled:ratio_rate5m > 0.10 and kv:throttled:ratio_rate1m > 0.10
+          and sum by (principal) (rate(kv_requests_total[5m])) >= 1
+        for: 5m
+        labels: { severity: info }
+        annotations:
+          summary: "Key {{ $labels.principal }} is over its quota"
+          description: "{{ $value | humanizePercentage }} of {{ $labels.principal }}'s requests answered 429 over 5 minutes, and over 10% in the last minute too (runbook: ClientThrottled)."
 
       # Always firing: its hourly message in Telegram says the monitor itself is alive.
       - alert: Watchdog

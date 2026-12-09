@@ -1,0 +1,59 @@
+Using request distribution 'zipfian' a keyrange of [0 100000]
+***************** properties *****************
+"writeallfields"="true"
+"table"="usertable"
+"fieldlength"="100"
+"operationcount"="100000000"
+"dotransactions"="true"
+"threadcount"="64"
+"insertorder"="hashed"
+"recordcount"="100000"
+"command"="run"
+"workload"="core"
+"fieldcount"="10"
+"readallfields"="true"
+"scanproportion"="0"
+"requestdistribution"="zipfian"
+"kv.url"="http://localhost:8080"
+"readproportion"="1"
+"insertproportion"="0"
+"updateproportion"="0"
+**********************************************
+READ   - Takes(s): 10.0, Count: 63548, OPS: 6357.7, Avg(us): 10064, Min(us): 2470, Max(us): 195455, 50th(us): 9111, 90th(us): 13711, 95th(us): 15319, 99th(us): 23135, 99.9th(us): 125439, 99.99th(us): 156671
+TOTAL  - Takes(s): 10.0, Count: 63548, OPS: 6357.5, Avg(us): 10064, Min(us): 2470, Max(us): 195455, 50th(us): 9111, 90th(us): 13711, 95th(us): 15319, 99th(us): 23135, 99.9th(us): 125439, 99.99th(us): 156671
+READ   - Takes(s): 20.0, Count: 136349, OPS: 6819.0, Avg(us): 9382, Min(us): 920, Max(us): 195455, 50th(us): 8647, 90th(us): 12935, 95th(us): 14287, 99th(us): 18575, 99.9th(us): 98559, 99.99th(us): 152063
+TOTAL  - Takes(s): 20.0, Count: 136349, OPS: 6819.0, Avg(us): 9382, Min(us): 920, Max(us): 195455, 50th(us): 8647, 90th(us): 12935, 95th(us): 14287, 99th(us): 18575, 99.9th(us): 98559, 99.99th(us): 152063
+READ   - Takes(s): 30.0, Count: 206568, OPS: 6886.7, Avg(us): 9290, Min(us): 920, Max(us): 195455, 50th(us): 8551, 90th(us): 12791, 95th(us): 14111, 99th(us): 18975, 99.9th(us): 80831, 99.99th(us): 147839
+TOTAL  - Takes(s): 30.0, Count: 206568, OPS: 6886.6, Avg(us): 9290, Min(us): 920, Max(us): 195455, 50th(us): 8551, 90th(us): 12791, 95th(us): 14111, 99th(us): 18975, 99.9th(us): 80831, 99.99th(us): 147839
+READ   - Takes(s): 40.0, Count: 281065, OPS: 7027.4, Avg(us): 9104, Min(us): 920, Max(us): 195455, 50th(us): 8423, 90th(us): 12607, 95th(us): 13879, 99th(us): 17551, 99.9th(us): 57919, 99.99th(us): 147071
+TOTAL  - Takes(s): 40.0, Count: 281065, OPS: 7027.4, Avg(us): 9104, Min(us): 920, Max(us): 195455, 50th(us): 8423, 90th(us): 12607, 95th(us): 13879, 99th(us): 17551, 99.9th(us): 57919, 99.99th(us): 147071
+READ   - Takes(s): 50.0, Count: 356366, OPS: 7128.0, Avg(us): 8976, Min(us): 920, Max(us): 195455, 50th(us): 8351, 90th(us): 12447, 95th(us): 13663, 99th(us): 16831, 99.9th(us): 51487, 99.99th(us): 141567
+TOTAL  - Takes(s): 50.0, Count: 356366, OPS: 7128.0, Avg(us): 8976, Min(us): 920, Max(us): 195455, 50th(us): 8351, 90th(us): 12447, 95th(us): 13663, 99th(us): 16831, 99.9th(us): 51487, 99.99th(us): 141567
+READ   - Takes(s): 60.0, Count: 431216, OPS: 7187.2, Avg(us): 8902, Min(us): 920, Max(us): 195455, 50th(us): 8303, 90th(us): 12367, 95th(us): 13559, 99th(us): 16559, 99.9th(us): 47999, 99.99th(us): 141055
+TOTAL  - Takes(s): 60.0, Count: 431216, OPS: 7187.2, Avg(us): 8902, Min(us): 920, Max(us): 195455, 50th(us): 8303, 90th(us): 12367, 95th(us): 13559, 99th(us): 16559, 99.9th(us): 47999, 99.99th(us): 141055
+READ   - Takes(s): 70.0, Count: 483783, OPS: 6910.5, Avg(us): 9257, Min(us): 920, Max(us): 195455, 50th(us): 8471, 90th(us): 12911, 95th(us): 14535, 99th(us): 23359, 99.9th(us): 50879, 99.99th(us): 138495
+TOTAL  - Takes(s): 70.0, Count: 483783, OPS: 6910.4, Avg(us): 9257, Min(us): 920, Max(us): 195455, 50th(us): 8471, 90th(us): 12911, 95th(us): 14535, 99th(us): 23359, 99.9th(us): 50879, 99.99th(us): 138495
+READ   - Takes(s): 80.0, Count: 551139, OPS: 6889.6, Avg(us): 9287, Min(us): 920, Max(us): 195455, 50th(us): 8471, 90th(us): 12959, 95th(us): 14647, 99th(us): 24255, 99.9th(us): 50335, 99.99th(us): 127423
+TOTAL  - Takes(s): 80.0, Count: 551139, OPS: 6889.6, Avg(us): 9287, Min(us): 920, Max(us): 195455, 50th(us): 8471, 90th(us): 12959, 95th(us): 14647, 99th(us): 24255, 99.9th(us): 50335, 99.99th(us): 127423
+READ   - Takes(s): 90.0, Count: 622285, OPS: 6914.6, Avg(us): 9253, Min(us): 920, Max(us): 195455, 50th(us): 8455, 90th(us): 12951, 95th(us): 14623, 99th(us): 23599, 99.9th(us): 49375, 99.99th(us): 125503
+TOTAL  - Takes(s): 90.0, Count: 622285, OPS: 6914.6, Avg(us): 9253, Min(us): 920, Max(us): 195455, 50th(us): 8455, 90th(us): 12951, 95th(us): 14623, 99th(us): 23599, 99.9th(us): 49375, 99.99th(us): 125503
+READ   - Takes(s): 100.0, Count: 700614, OPS: 7006.5, Avg(us): 9132, Min(us): 920, Max(us): 195455, 50th(us): 8359, 90th(us): 12783, 95th(us): 14367, 99th(us): 22639, 99.9th(us): 48383, 99.99th(us): 122431
+TOTAL  - Takes(s): 100.0, Count: 700614, OPS: 7006.5, Avg(us): 9132, Min(us): 920, Max(us): 195455, 50th(us): 8359, 90th(us): 12783, 95th(us): 14367, 99th(us): 22639, 99.9th(us): 48383, 99.99th(us): 122431
+READ   - Takes(s): 110.0, Count: 753902, OPS: 6853.9, Avg(us): 9312, Min(us): 298, Max(us): 1043967, 50th(us): 8375, 90th(us): 12975, 95th(us): 14847, 99th(us): 24991, 99.9th(us): 52607, 99.99th(us): 155391
+TOTAL  - Takes(s): 110.0, Count: 753902, OPS: 6853.9, Avg(us): 9312, Min(us): 298, Max(us): 1043967, 50th(us): 8375, 90th(us): 12975, 95th(us): 14847, 99th(us): 24991, 99.9th(us): 52607, 99.99th(us): 155391
+2026/12/09 19:01:43 request failed (1): Get "http://localhost:8080/v1/tables/usertable/items/user6298917182156819452": context canceled
+2026/12/09 19:01:43 request failed (2): Get "http://localhost:8080/v1/tables/usertable/items/user6873472480881832507": context canceled
+2026/12/09 19:01:43 request failed (3): Get "http://localhost:8080/v1/tables/usertable/items/user6197655459753528835": context canceled
+2026/12/09 19:01:43 request failed (4): Get "http://localhost:8080/v1/tables/usertable/items/user6918494183513294749": context canceled
+2026/12/09 19:01:43 request failed (5): Get "http://localhost:8080/v1/tables/usertable/items/user6179461840845116693": context canceled
+2026/12/09 19:01:43 request failed (6): Get "http://localhost:8080/v1/tables/usertable/items/user6144259876563314642": context canceled
+2026/12/09 19:01:43 request failed (7): Get "http://localhost:8080/v1/tables/usertable/items/user6108645595420933466": context canceled
+2026/12/09 19:01:43 request failed (8): Get "http://localhost:8080/v1/tables/usertable/items/user6313602259460367193": context canceled
+2026/12/09 19:01:43 request failed (9): Get "http://localhost:8080/v1/tables/usertable/items/user6335480341834157496": context canceled
+2026/12/09 19:01:43 request failed (10): Get "http://localhost:8080/v1/tables/usertable/items/user6135741959981267050": context canceled
+**********************************************
+run finished, takes 1m59.983s
+READ   - Takes(s): 120.0, Count: 765971, OPS: 6384.2, Avg(us): 9917, Min(us): 298, Max(us): 2068479, 50th(us): 8407, 90th(us): 13151, 95th(us): 15351, 99th(us): 29039, 99.9th(us): 148991, 99.99th(us): 1036799
+READ_ERROR - Takes(s): 0.0, Count: 64, OPS: 32755.4, Avg(us): 1264112, Min(us): 1108992, Max(us): 1272831, 50th(us): 1271807, 90th(us): 1272831, 95th(us): 1272831, 99th(us): 1272831, 99.9th(us): 1272831, 99.99th(us): 1272831
+TOTAL  - Takes(s): 120.0, Count: 765971, OPS: 6384.2, Avg(us): 9917, Min(us): 298, Max(us): 2068479, 50th(us): 8407, 90th(us): 13151, 95th(us): 15351, 99th(us): 29039, 99.9th(us): 148991, 99.99th(us): 1036799
+throttling: 429s 0, retries 0, failed after 3 retries 0, waited 0s, last pace off

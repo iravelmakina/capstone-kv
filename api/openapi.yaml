@@ -19,6 +19,16 @@ info:
     write to the key (last-write-wins: 200 with `X-KV-Superseded: true`). `If-Match`
     and `If-None-Match: *` make a write conditional (412 when the condition fails).
 
+    Quotas (Bonus 1, ADR-0046, ADR-0047, ADR-0052): a key may have a quota, a rate in
+    requests per second and a burst, shared by every key with the same name. The key is
+    checked first, then its quota, then its scope, so a 401 costs nothing and a 403 costs a
+    token. A request whose token is due within 25 ms waits for it in the coordinator; one
+    further away is answered 429 with `Retry-After` and `retryAfterMs`, before any replica
+    is asked, so a refused write is never applied. Every answer to a key with a quota,
+    whatever its status, carries `KV-Quota-Limit`, `KV-Quota-Burst` and
+    `KV-Quota-Instances`; answers to keys without one carry none. A client process may name
+    itself in `KV-Client-Instance`, so the coordinator can tell how many share the quota.
+
 servers:
   - url: http://localhost:8080
 
@@ -96,6 +106,8 @@ paths:
               schema: { $ref: "#/components/schemas/Version" }
 
   /v1/tables:
+    parameters:
+      - $ref: "#/components/parameters/ClientInstance"
     post:
       summary: Register a table
       operationId: createTable
@@ -113,6 +125,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "409":
           description: A table with this name already exists
           content:
@@ -131,9 +144,11 @@ paths:
                 items: { $ref: "#/components/schemas/TableDefinition" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
 
   /v1/tables/{table}:
     parameters:
+      - $ref: "#/components/parameters/ClientInstance"
       - $ref: "#/components/parameters/Table"
     get:
       summary: Read a table definition
@@ -146,10 +161,12 @@ paths:
               schema: { $ref: "#/components/schemas/TableDefinition" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "404": { $ref: "#/components/responses/NotFound" }
 
   /v1/tables/{table}/items:
     parameters:
+      - $ref: "#/components/parameters/ClientInstance"
       - $ref: "#/components/parameters/Table"
     get:
       summary: List a partition's items, or the whole table's, a page at a time
@@ -182,6 +199,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "404": { $ref: "#/components/responses/NotFound" }
         "503":
           description: >-
@@ -201,6 +219,8 @@ paths:
     $ref: "#/components/pathItems/ItemByFullKey"
 
   /v1/admin/cluster:
+    parameters:
+      - $ref: "#/components/parameters/ClientInstance"
     get:
       summary: Every replica set with its state, leader and replicas; the ring; the migration
       operationId: clusterState
@@ -213,8 +233,11 @@ paths:
               schema: { $ref: "#/components/schemas/ClusterState" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
 
   /v1/admin/migrations:
+    parameters:
+      - $ref: "#/components/parameters/ClientInstance"
     post:
       summary: Start a ring change - a pending set joins, or a set added later leaves
       description: >-
@@ -242,6 +265,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "404":
           description: No such set
           content:
@@ -257,6 +281,8 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
 
   /v1/admin/migrations/current:
+    parameters:
+      - $ref: "#/components/parameters/ClientInstance"
     get:
       summary: The running migration, or the last one
       operationId: currentMigration
@@ -268,6 +294,7 @@ paths:
               schema: { $ref: "#/components/schemas/Migration" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "404":
           description: No migration has run
           content:
@@ -284,6 +311,7 @@ paths:
               schema: { $ref: "#/components/schemas/Migration" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "404":
           description: No migration is running
           content:
@@ -296,6 +324,8 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
 
   /v1/admin/shards/{id}/leader:
+    parameters:
+      - $ref: "#/components/parameters/ClientInstance"
     post:
       summary: Move a shard's leadership to a live follower (planned leader transfer)
       description: >-
@@ -332,6 +362,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "404":
           description: No such shard or replica
           content:
@@ -346,6 +377,8 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
 
   /v1/admin/shards/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ClientInstance"
     delete:
       summary: Forget a pending or retired replica set
       description: >-
@@ -362,6 +395,7 @@ paths:
         "204": { description: Forgotten }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
         "404":
           description: No such set
           content:
@@ -416,6 +450,17 @@ components:
       required: false
       description: Apply only if the item's current ETag is this one; 412 otherwise.
       schema: { type: string }
+    ClientInstance:
+      name: KV-Client-Instance
+      in: header
+      required: false
+      description: >-
+        Names the client process sending the request (ADR-0047): 1-64 letters, digits or
+        `-`, the same for all of its requests. The coordinator counts a key's instances
+        seen in the last 10 s and returns the count in `KV-Quota-Instances`, so each process
+        can take its share of the quota. Requests without it, or with any other value,
+        count together as one instance.
+      schema: { type: string, pattern: "^[A-Za-z0-9-]{1,64}$" }
     IfNoneMatch:
       name: If-None-Match
       in: header
@@ -441,6 +486,23 @@ components:
         outcome within the TTL, or the request said `Cache-Control: no-cache`).
       schema: { type: string, enum: [hit, miss, bypass] }
 
+    QuotaLimit:
+      description: >-
+        The key's quota in requests per second (Bonus 1). On every answer to a key with a
+        quota, whatever the status; absent for keys without one.
+      schema: { type: number, exclusiveMinimum: 0, maximum: 100000 }
+    QuotaBurst:
+      description: The key's burst, in requests. On every answer to a key with a quota.
+      schema: { type: integer, minimum: 1, maximum: 100000 }
+    QuotaInstances:
+      description: >-
+        The key's client instances seen in the last 10 s (`KV-Client-Instance`; requests
+        without it count as one). On every answer to a key with a quota.
+      schema: { type: integer, minimum: 1 }
+    RetryAfter:
+      description: Seconds until the key has a token again, rounded up (at least 1)
+      schema: { type: integer, minimum: 1 }
+
   securitySchemes:
     ApiKey:
       type: http
@@ -450,6 +512,7 @@ components:
   pathItems:
     ItemByPartitionKey:
       parameters:
+        - $ref: "#/components/parameters/ClientInstance"
         - $ref: "#/components/parameters/Table"
         - $ref: "#/components/parameters/PartitionKey"
       put:
@@ -469,6 +532,7 @@ components:
           "400": { $ref: "#/components/responses/BadRequest" }
           "401": { $ref: "#/components/responses/Unauthorized" }
           "403": { $ref: "#/components/responses/Forbidden" }
+          "429": { $ref: "#/components/responses/TooManyRequests" }
           "404": { $ref: "#/components/responses/NotFound" }
           "412": { $ref: "#/components/responses/PreconditionFailed" }
           "503": { $ref: "#/components/responses/Unavailable" }
@@ -491,6 +555,7 @@ components:
           "400": { $ref: "#/components/responses/BadRequest" }
           "401": { $ref: "#/components/responses/Unauthorized" }
           "403": { $ref: "#/components/responses/Forbidden" }
+          "429": { $ref: "#/components/responses/TooManyRequests" }
           "404": { $ref: "#/components/responses/NotFound" }
           "503": { $ref: "#/components/responses/Unavailable" }
       head:
@@ -506,6 +571,7 @@ components:
           "400": { description: Wrong key shape for this table }
           "401": { description: No valid API key }
           "403": { description: The key lacks the read scope }
+          "429": { description: The key's quota has no token for this request (no body; see TooManyRequests for the headers) }
           "404": { description: Absent, or the table doesn't exist }
           "503": { description: The owning shard is unavailable }
       delete:
@@ -519,12 +585,14 @@ components:
           "400": { $ref: "#/components/responses/BadRequest" }
           "401": { $ref: "#/components/responses/Unauthorized" }
           "403": { $ref: "#/components/responses/Forbidden" }
+          "429": { $ref: "#/components/responses/TooManyRequests" }
           "404": { $ref: "#/components/responses/NotFound" }
           "412": { $ref: "#/components/responses/PreconditionFailed" }
           "503": { $ref: "#/components/responses/Unavailable" }
           "504": { $ref: "#/components/responses/NotCommitted" }
     ItemByFullKey:
       parameters:
+        - $ref: "#/components/parameters/ClientInstance"
         - $ref: "#/components/parameters/Table"
         - $ref: "#/components/parameters/PartitionKey"
         - $ref: "#/components/parameters/SortKey"
@@ -545,6 +613,7 @@ components:
           "400": { $ref: "#/components/responses/BadRequest" }
           "401": { $ref: "#/components/responses/Unauthorized" }
           "403": { $ref: "#/components/responses/Forbidden" }
+          "429": { $ref: "#/components/responses/TooManyRequests" }
           "404": { $ref: "#/components/responses/NotFound" }
           "412": { $ref: "#/components/responses/PreconditionFailed" }
           "503": { $ref: "#/components/responses/Unavailable" }
@@ -567,6 +636,7 @@ components:
           "400": { $ref: "#/components/responses/BadRequest" }
           "401": { $ref: "#/components/responses/Unauthorized" }
           "403": { $ref: "#/components/responses/Forbidden" }
+          "429": { $ref: "#/components/responses/TooManyRequests" }
           "404": { $ref: "#/components/responses/NotFound" }
           "503": { $ref: "#/components/responses/Unavailable" }
       head:
@@ -582,6 +652,7 @@ components:
           "400": { description: Wrong key shape for this table }
           "401": { description: No valid API key }
           "403": { description: The key lacks the read scope }
+          "429": { description: The key's quota has no token for this request (no body; see TooManyRequests for the headers) }
           "404": { description: Absent, or the table doesn't exist }
           "503": { description: The owning shard is unavailable }
       delete:
@@ -595,6 +666,7 @@ components:
           "400": { $ref: "#/components/responses/BadRequest" }
           "401": { $ref: "#/components/responses/Unauthorized" }
           "403": { $ref: "#/components/responses/Forbidden" }
+          "429": { $ref: "#/components/responses/TooManyRequests" }
           "404": { $ref: "#/components/responses/NotFound" }
           "412": { $ref: "#/components/responses/PreconditionFailed" }
           "503": { $ref: "#/components/responses/Unavailable" }
@@ -630,6 +702,19 @@ components:
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
+    TooManyRequests:
+      description: >-
+        The key's quota has no token for this request within 25 ms (Bonus 1, ADR-0046,
+        ADR-0052). Nothing was done. Retry after `retryAfterMs` (the same wait as
+        `Retry-After`, in milliseconds), with jitter when many clients were refused together.
+      headers:
+        Retry-After: { $ref: "#/components/headers/RetryAfter" }
+        KV-Quota-Limit: { $ref: "#/components/headers/QuotaLimit" }
+        KV-Quota-Burst: { $ref: "#/components/headers/QuotaBurst" }
+        KV-Quota-Instances: { $ref: "#/components/headers/QuotaInstances" }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Throttled" }
     PreconditionFailed:
       description: "`If-Match` or `If-None-Match` doesn't hold: the item changed, or exists"
       content:
@@ -800,3 +885,18 @@ components:
       required: [error]
       properties:
         error: { type: string }
+    Throttled:
+      type: object
+      required: [error, retryAfterMs]
+      properties:
+        error:
+          type: string
+          description: >-
+            Names the key and its quota, e.g. "quota exceeded for key tenant-a: 100
+            requests/s, burst 50"
+        retryAfterMs:
+          type: integer
+          minimum: 1
+          description: >-
+            Milliseconds until a token is free, rounded up, counting the requests already
+            waiting for one

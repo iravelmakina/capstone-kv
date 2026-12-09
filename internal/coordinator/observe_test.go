@@ -83,15 +83,18 @@ func TestRequestIDPassedToReplicas(t *testing.T) {
 	}
 }
 
-// keyed gives the cluster's coordinator a keys file with an admin key ("ops") and a
-// read+write key ("mcp"), and returns a request helper that sends a key.
+// keyed gives the cluster's coordinator a keys file with an admin key ("ops"), a
+// read+write key ("mcp"), a status key ("ops-agent") and an all-scopes key with a quota of
+// one token per 100 s ("throttled", Bonus 1), and returns a request helper that sends a key.
 func keyed(t *testing.T, c *cluster) func(method, url, body, key string) (int, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "keys.json")
 	os.WriteFile(path, []byte(`[
 		{"name":"ops","sha256":"`+auth.Hash("ops-key")+`","scopes":["read","write","delete","admin"]},
 		{"name":"mcp","sha256":"`+auth.Hash("mcp-key")+`","scopes":["read","write"]},
-		{"name":"ops-agent","sha256":"`+auth.Hash("status-key")+`","scopes":["status"]}]`), 0o600)
+		{"name":"ops-agent","sha256":"`+auth.Hash("status-key")+`","scopes":["status"]},
+		{"name":"throttled","sha256":"`+auth.Hash("throttled-key")+`","scopes":["read","write","delete","admin"],
+		 "quota":{"rate":0.01,"burst":1}}]`), 0o600)
 	keys, err := auth.Load(path)
 	if err != nil {
 		t.Fatal(err)

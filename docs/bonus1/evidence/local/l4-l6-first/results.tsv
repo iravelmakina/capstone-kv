@@ -1,0 +1,4 @@
+run	secs	b_accepted_per_s	b_429_share	a_accepted_per_s	a_429_share	b_read_p99_ms	b_update_p99_ms	b_ops	other_ops	coord_cores	note
+l4	420	357.001	0.0			268.8		72.1		0.2205	whole run; joined at +120 s, left at +300 s [429s 0, retries 0, failed after 3 retries 0, waited 47m43.485s, last pace 60.0/s burst 6|429s 0, retries 0, failed after 3 retries 0, waited 47m43.723s, last pace 60.0/s burst 6]
+l6-noquota	120	360.0189	0.0			17.41	21.44	6816.7		0.9968	ops key, no quota (b_ops)
+l6-quota	45	280.8231	0.0			24.29	40.09	5433.2		0.7531	ops key, quota 100000/s (b_ops; profiled 30 s)

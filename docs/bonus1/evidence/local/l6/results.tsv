@@ -1,0 +1,3 @@
+run	secs	b_accepted_per_s	b_429_share	a_accepted_per_s	a_429_share	b_read_p99_ms	b_update_p99_ms	b_ops	other_ops	coord_cores	note
+l6-noquota	120					16.46		7374.8		0.9974	ops key, no quota (b_ops)
+l6-quota	120					29.04		6384.2		0.9331	ops key, quota 100000/s (b_ops)

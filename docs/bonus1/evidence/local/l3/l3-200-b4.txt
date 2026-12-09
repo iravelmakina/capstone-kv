@@ -1,0 +1,90 @@
+Using request distribution 'zipfian' a keyrange of [0 100000]
+***************** properties *****************
+"fieldcount"="10"
+"kv.url"="http://localhost:8080"
+"command"="run"
+"recordcount"="100000"
+"kv.ratelimit"="200"
+"dotransactions"="true"
+"insertorder"="hashed"
+"updateproportion"="0"
+"workload"="core"
+"table"="usertable"
+"operationcount"="100000000"
+"scanproportion"="0"
+"readproportion"="1"
+"target"="200"
+"fieldlength"="100"
+"threadcount"="16"
+"writeallfields"="true"
+"insertproportion"="0"
+"requestdistribution"="zipfian"
+"readallfields"="true"
+**********************************************
+2026/12/09 16:50:44 request failed (1): GET http://localhost:8080/v1/tables/usertable/items/user6320187234600398297: status 429 {"error":"quota exceeded for key tenant-b: 400 requests/s, burst 100","retryAfterMs":26}
+2026/12/09 16:50:45 request failed (2): GET http://localhost:8080/v1/tables/usertable/items/user6336574355904038216: status 429 {"error":"quota exceeded for key tenant-b: 400 requests/s, burst 100","retryAfterMs":26}
+2026/12/09 16:50:45 request failed (3): GET http://localhost:8080/v1/tables/usertable/items/user6127733117282891926: status 429 {"error":"quota exceeded for key tenant-b: 400 requests/s, burst 100","retryAfterMs":26}
+2026/12/09 16:50:45 request failed (4): GET http://localhost:8080/v1/tables/usertable/items/user6204291012428457645: status 429 {"error":"quota exceeded for key tenant-b: 400 requests/s, burst 100","retryAfterMs":27}
+2026/12/09 16:50:45 request failed (5): GET http://localhost:8080/v1/tables/usertable/items/user6316342242437301330: status 429 {"error":"quota exceeded for key tenant-b: 400 requests/s, burst 100","retryAfterMs":26}
+2026/12/09 16:50:45 request failed (6): GET http://localhost:8080/v1/tables/usertable/items/user6150856946331256067: status 429 {"error":"quota exceeded for key tenant-b: 400 requests/s, burst 100","retryAfterMs":26}
+2026/12/09 16:50:45 request failed (7): GET http://localhost:8080/v1/tables/usertable/items/user6197655459753528835: status 429 {"error":"quota exceeded for key tenant-b: 400 requests/s, burst 100","retryAfterMs":26}
+2026/12/09 16:50:45 request failed (8): GET http://localhost:8080/v1/tables/usertable/items/user6104717040374092463: status 429 {"error":"quota exceeded for key tenant-b: 400 requests/s, burst 100","retryAfterMs":26}
+2026/12/09 16:50:46 request failed (9): GET http://localhost:8080/v1/tables/usertable/items/user6881965108696431246: status 429 {"error":"quota exceeded for key tenant-b: 400 requests/s, burst 100","retryAfterMs":26}
+2026/12/09 16:50:46 request failed (10): GET http://localhost:8080/v1/tables/usertable/items/user6219591816243614321: status 429 {"error":"quota exceeded for key tenant-b: 400 requests/s, burst 100","retryAfterMs":26}
+READ   - Takes(s): 10.0, Count: 1194, OPS: 119.5, Avg(us): 116009, Min(us): 576, Max(us): 439295, 50th(us): 78655, 90th(us): 244991, 95th(us): 271871, 99th(us): 389887, 99.9th(us): 434431, 99.99th(us): 439295
+READ_ERROR - Takes(s): 9.6, Count: 41, OPS: 4.3, Avg(us): 340368, Min(us): 121344, Max(us): 445951, 50th(us): 366335, 90th(us): 416767, 95th(us): 421631, 99th(us): 445951, 99.9th(us): 445951, 99.99th(us): 445951
+TOTAL  - Takes(s): 10.0, Count: 1194, OPS: 119.5, Avg(us): 116009, Min(us): 576, Max(us): 439295, 50th(us): 78655, 90th(us): 244991, 95th(us): 271871, 99th(us): 389887, 99.9th(us): 434431, 99.99th(us): 439295
+READ   - Takes(s): 20.0, Count: 2371, OPS: 118.6, Avg(us): 121777, Min(us): 576, Max(us): 460287, 50th(us): 78911, 90th(us): 250239, 95th(us): 284927, 99th(us): 402687, 99.9th(us): 434687, 99.99th(us): 460287
+READ_ERROR - Takes(s): 19.6, Count: 70, OPS: 3.6, Avg(us): 343353, Min(us): 121344, Max(us): 445951, 50th(us): 351231, 90th(us): 395775, 95th(us): 421631, 99th(us): 436479, 99.9th(us): 445951, 99.99th(us): 445951
+TOTAL  - Takes(s): 20.0, Count: 2371, OPS: 118.6, Avg(us): 121777, Min(us): 576, Max(us): 460287, 50th(us): 78911, 90th(us): 250239, 95th(us): 284927, 99th(us): 402687, 99.9th(us): 434687, 99.99th(us): 460287
+READ   - Takes(s): 30.0, Count: 3658, OPS: 122.0, Avg(us): 121194, Min(us): 576, Max(us): 460287, 50th(us): 79551, 90th(us): 249599, 95th(us): 280319, 99th(us): 399871, 99.9th(us): 435199, 99.99th(us): 460287
+READ_ERROR - Takes(s): 29.6, Count: 85, OPS: 2.9, Avg(us): 345832, Min(us): 121344, Max(us): 445951, 50th(us): 351231, 90th(us): 407295, 95th(us): 421375, 99th(us): 436479, 99.9th(us): 445951, 99.99th(us): 445951
+TOTAL  - Takes(s): 30.0, Count: 3658, OPS: 122.0, Avg(us): 121194, Min(us): 576, Max(us): 460287, 50th(us): 79551, 90th(us): 249599, 95th(us): 280319, 99th(us): 399871, 99.9th(us): 435199, 99.99th(us): 460287
+READ   - Takes(s): 40.0, Count: 4940, OPS: 123.5, Avg(us): 120315, Min(us): 576, Max(us): 480767, 50th(us): 78655, 90th(us): 247295, 95th(us): 280319, 99th(us): 400127, 99.9th(us): 440063, 99.99th(us): 480767
+READ_ERROR - Takes(s): 39.6, Count: 110, OPS: 2.8, Avg(us): 347728, Min(us): 121344, Max(us): 445951, 50th(us): 351487, 90th(us): 405759, 95th(us): 416767, 99th(us): 436479, 99.9th(us): 445951, 99.99th(us): 445951
+TOTAL  - Takes(s): 40.0, Count: 4940, OPS: 123.5, Avg(us): 120315, Min(us): 576, Max(us): 480767, 50th(us): 78655, 90th(us): 247295, 95th(us): 280319, 99th(us): 400127, 99.9th(us): 440063, 99.99th(us): 480767
+READ   - Takes(s): 50.0, Count: 6099, OPS: 122.0, Avg(us): 121282, Min(us): 576, Max(us): 480767, 50th(us): 79487, 90th(us): 249087, 95th(us): 280063, 99th(us): 400127, 99.9th(us): 442367, 99.99th(us): 460287
+READ_ERROR - Takes(s): 49.6, Count: 150, OPS: 3.0, Avg(us): 351229, Min(us): 121344, Max(us): 445951, 50th(us): 356351, 90th(us): 406271, 95th(us): 416255, 99th(us): 436479, 99.9th(us): 445951, 99.99th(us): 445951
+TOTAL  - Takes(s): 50.0, Count: 6099, OPS: 122.0, Avg(us): 121282, Min(us): 576, Max(us): 480767, 50th(us): 79487, 90th(us): 249087, 95th(us): 280063, 99th(us): 400127, 99.9th(us): 442367, 99.99th(us): 460287
+READ   - Takes(s): 60.0, Count: 7270, OPS: 121.2, Avg(us): 121876, Min(us): 576, Max(us): 480767, 50th(us): 79423, 90th(us): 249599, 95th(us): 280319, 99th(us): 404479, 99.9th(us): 444927, 99.99th(us): 460287
+READ_ERROR - Takes(s): 59.6, Count: 190, OPS: 3.2, Avg(us): 351156, Min(us): 121344, Max(us): 445951, 50th(us): 356351, 90th(us): 405759, 95th(us): 412159, 99th(us): 426751, 99.9th(us): 445951, 99.99th(us): 445951
+TOTAL  - Takes(s): 60.0, Count: 7270, OPS: 121.2, Avg(us): 121876, Min(us): 576, Max(us): 480767, 50th(us): 79423, 90th(us): 249599, 95th(us): 280319, 99th(us): 404479, 99.9th(us): 444927, 99.99th(us): 460287
+READ   - Takes(s): 70.0, Count: 8374, OPS: 119.6, Avg(us): 123165, Min(us): 576, Max(us): 480767, 50th(us): 79615, 90th(us): 249983, 95th(us): 284415, 99th(us): 405247, 99.9th(us): 444927, 99.99th(us): 460287
+READ_ERROR - Takes(s): 69.6, Count: 232, OPS: 3.3, Avg(us): 351018, Min(us): 121344, Max(us): 445951, 50th(us): 354047, 90th(us): 401151, 95th(us): 411135, 99th(us): 426751, 99.9th(us): 445951, 99.99th(us): 445951
+TOTAL  - Takes(s): 70.0, Count: 8374, OPS: 119.6, Avg(us): 123165, Min(us): 576, Max(us): 480767, 50th(us): 79615, 90th(us): 249983, 95th(us): 284415, 99th(us): 405247, 99.9th(us): 444927, 99.99th(us): 460287
+READ   - Takes(s): 80.0, Count: 9501, OPS: 118.8, Avg(us): 123579, Min(us): 576, Max(us): 480767, 50th(us): 79615, 90th(us): 250111, 95th(us): 284927, 99th(us): 407295, 99.9th(us): 444927, 99.99th(us): 460287
+READ_ERROR - Takes(s): 79.6, Count: 278, OPS: 3.5, Avg(us): 352978, Min(us): 121344, Max(us): 445951, 50th(us): 356607, 90th(us): 401151, 95th(us): 411647, 99th(us): 426751, 99.9th(us): 445951, 99.99th(us): 445951
+TOTAL  - Takes(s): 80.0, Count: 9501, OPS: 118.8, Avg(us): 123579, Min(us): 576, Max(us): 480767, 50th(us): 79615, 90th(us): 250111, 95th(us): 284927, 99th(us): 407295, 99.9th(us): 444927, 99.99th(us): 460287
+READ   - Takes(s): 90.0, Count: 10751, OPS: 119.5, Avg(us): 123077, Min(us): 576, Max(us): 480767, 50th(us): 79551, 90th(us): 249855, 95th(us): 283903, 99th(us): 405503, 99.9th(us): 444927, 99.99th(us): 465407
+READ_ERROR - Takes(s): 89.6, Count: 309, OPS: 3.5, Avg(us): 352328, Min(us): 121344, Max(us): 445951, 50th(us): 354047, 90th(us): 401151, 95th(us): 411135, 99th(us): 426751, 99.9th(us): 445951, 99.99th(us): 445951
+TOTAL  - Takes(s): 90.0, Count: 10751, OPS: 119.5, Avg(us): 123077, Min(us): 576, Max(us): 480767, 50th(us): 79551, 90th(us): 249855, 95th(us): 283903, 99th(us): 405503, 99.9th(us): 444927, 99.99th(us): 465407
+READ   - Takes(s): 100.0, Count: 11993, OPS: 119.9, Avg(us): 122665, Min(us): 576, Max(us): 480767, 50th(us): 79679, 90th(us): 249215, 95th(us): 280319, 99th(us): 405503, 99.9th(us): 444927, 99.99th(us): 475135
+READ_ERROR - Takes(s): 99.6, Count: 344, OPS: 3.5, Avg(us): 352316, Min(us): 121344, Max(us): 445951, 50th(us): 351487, 90th(us): 401151, 95th(us): 411135, 99th(us): 426751, 99.9th(us): 445951, 99.99th(us): 445951
+TOTAL  - Takes(s): 100.0, Count: 11993, OPS: 119.9, Avg(us): 122665, Min(us): 576, Max(us): 480767, 50th(us): 79679, 90th(us): 249215, 95th(us): 280319, 99th(us): 405503, 99.9th(us): 444927, 99.99th(us): 475135
+READ   - Takes(s): 110.0, Count: 13116, OPS: 119.2, Avg(us): 123372, Min(us): 576, Max(us): 480767, 50th(us): 79679, 90th(us): 249855, 95th(us): 284415, 99th(us): 409855, 99.9th(us): 445183, 99.99th(us): 475135
+READ_ERROR - Takes(s): 109.6, Count: 381, OPS: 3.5, Avg(us): 352424, Min(us): 121344, Max(us): 445951, 50th(us): 351743, 90th(us): 401151, 95th(us): 411135, 99th(us): 426495, 99.9th(us): 445951, 99.99th(us): 445951
+TOTAL  - Takes(s): 110.0, Count: 13116, OPS: 119.2, Avg(us): 123372, Min(us): 576, Max(us): 480767, 50th(us): 79679, 90th(us): 249855, 95th(us): 284415, 99th(us): 409855, 99.9th(us): 445183, 99.99th(us): 475135
+READ   - Takes(s): 120.0, Count: 14265, OPS: 118.9, Avg(us): 123625, Min(us): 576, Max(us): 480767, 50th(us): 79679, 90th(us): 249983, 95th(us): 284671, 99th(us): 409855, 99.9th(us): 445439, 99.99th(us): 475135
+READ_ERROR - Takes(s): 119.6, Count: 422, OPS: 3.5, Avg(us): 352340, Min(us): 121344, Max(us): 445951, 50th(us): 351487, 90th(us): 401151, 95th(us): 411135, 99th(us): 426751, 99.9th(us): 445951, 99.99th(us): 445951
+TOTAL  - Takes(s): 120.0, Count: 14265, OPS: 118.9, Avg(us): 123625, Min(us): 576, Max(us): 480767, 50th(us): 79679, 90th(us): 249983, 95th(us): 284671, 99th(us): 409855, 99.9th(us): 445439, 99.99th(us): 475135
+READ   - Takes(s): 130.0, Count: 15474, OPS: 119.0, Avg(us): 123614, Min(us): 576, Max(us): 480767, 50th(us): 79679, 90th(us): 250111, 95th(us): 284671, 99th(us): 409855, 99.9th(us): 445439, 99.99th(us): 468991
+READ_ERROR - Takes(s): 129.6, Count: 454, OPS: 3.5, Avg(us): 352233, Min(us): 121344, Max(us): 445951, 50th(us): 351487, 90th(us): 401151, 95th(us): 411135, 99th(us): 426751, 99.9th(us): 445951, 99.99th(us): 445951
+TOTAL  - Takes(s): 130.0, Count: 15474, OPS: 119.0, Avg(us): 123614, Min(us): 576, Max(us): 480767, 50th(us): 79679, 90th(us): 250111, 95th(us): 284671, 99th(us): 409855, 99.9th(us): 445439, 99.99th(us): 468991
+READ   - Takes(s): 140.0, Count: 16603, OPS: 118.6, Avg(us): 124143, Min(us): 576, Max(us): 480767, 50th(us): 79679, 90th(us): 250239, 95th(us): 284927, 99th(us): 409343, 99.9th(us): 445183, 99.99th(us): 468991
+READ_ERROR - Takes(s): 139.6, Count: 488, OPS: 3.5, Avg(us): 352308, Min(us): 121344, Max(us): 445951, 50th(us): 351487, 90th(us): 401151, 95th(us): 411135, 99th(us): 426751, 99.9th(us): 445951, 99.99th(us): 445951
+TOTAL  - Takes(s): 140.0, Count: 16603, OPS: 118.6, Avg(us): 124143, Min(us): 576, Max(us): 480767, 50th(us): 79679, 90th(us): 250239, 95th(us): 284927, 99th(us): 409343, 99.9th(us): 445183, 99.99th(us): 468991
+READ   - Takes(s): 150.0, Count: 17767, OPS: 118.5, Avg(us): 124201, Min(us): 576, Max(us): 480767, 50th(us): 79679, 90th(us): 250111, 95th(us): 284927, 99th(us): 409599, 99.9th(us): 445439, 99.99th(us): 468991
+READ_ERROR - Takes(s): 149.6, Count: 527, OPS: 3.5, Avg(us): 352257, Min(us): 121344, Max(us): 445951, 50th(us): 351231, 90th(us): 401151, 95th(us): 411135, 99th(us): 426751, 99.9th(us): 441343, 99.99th(us): 445951
+TOTAL  - Takes(s): 150.0, Count: 17767, OPS: 118.5, Avg(us): 124201, Min(us): 576, Max(us): 480767, 50th(us): 79679, 90th(us): 250111, 95th(us): 284927, 99th(us): 409599, 99.9th(us): 445439, 99.99th(us): 468991
+READ   - Takes(s): 160.0, Count: 18960, OPS: 118.5, Avg(us): 124336, Min(us): 576, Max(us): 480767, 50th(us): 79679, 90th(us): 250367, 95th(us): 285183, 99th(us): 409087, 99.9th(us): 445183, 99.99th(us): 468991
+READ_ERROR - Takes(s): 159.6, Count: 553, OPS: 3.5, Avg(us): 352499, Min(us): 121344, Max(us): 445951, 50th(us): 351487, 90th(us): 401151, 95th(us): 411135, 99th(us): 426751, 99.9th(us): 441343, 99.99th(us): 445951
+TOTAL  - Takes(s): 160.0, Count: 18960, OPS: 118.5, Avg(us): 124336, Min(us): 576, Max(us): 480767, 50th(us): 79679, 90th(us): 250367, 95th(us): 285183, 99th(us): 409087, 99.9th(us): 445183, 99.99th(us): 468991
+READ   - Takes(s): 170.0, Count: 20100, OPS: 118.2, Avg(us): 124455, Min(us): 576, Max(us): 480767, 50th(us): 79743, 90th(us): 250367, 95th(us): 284927, 99th(us): 409087, 99.9th(us): 445439, 99.99th(us): 468991
+READ_ERROR - Takes(s): 169.6, Count: 596, OPS: 3.5, Avg(us): 352689, Min(us): 121344, Max(us): 445951, 50th(us): 351487, 90th(us): 401151, 95th(us): 411135, 99th(us): 426751, 99.9th(us): 441343, 99.99th(us): 445951
+TOTAL  - Takes(s): 170.0, Count: 20100, OPS: 118.2, Avg(us): 124455, Min(us): 576, Max(us): 480767, 50th(us): 79743, 90th(us): 250367, 95th(us): 284927, 99th(us): 409087, 99.9th(us): 445439, 99.99th(us): 468991
+**********************************************
+run finished, takes 2m59.997s
+READ   - Takes(s): 180.0, Count: 21186, OPS: 117.7, Avg(us): 124938, Min(us): 576, Max(us): 480767, 50th(us): 79743, 90th(us): 251775, 95th(us): 285183, 99th(us): 409599, 99.9th(us): 445183, 99.99th(us): 468991
+READ_ERROR - Takes(s): 179.6, Count: 653, OPS: 3.6, Avg(us): 347583, Min(us): 34560, Max(us): 445951, 50th(us): 351231, 90th(us): 397055, 95th(us): 410879, 99th(us): 426751, 99.9th(us): 441343, 99.99th(us): 445951
+TOTAL  - Takes(s): 180.0, Count: 21186, OPS: 117.7, Avg(us): 124938, Min(us): 576, Max(us): 480767, 50th(us): 79743, 90th(us): 251775, 95th(us): 285183, 99th(us): 409599, 99.9th(us): 445183, 99.99th(us): 468991
+throttling: 429s 14830, retries 14193, failed after 3 retries 637, waited 39m2.074s, last pace 200.0/s burst 20

@@ -1,0 +1,2 @@
+run	secs	b_accepted_per_s	b_429_share	a_accepted_per_s	a_429_share	b_read_p99_ms	b_update_p99_ms	b_ops	other_ops	coord_cores	note
+l2-bbig	180	300.0165	0.0	100.0035	0.5599	5.96	17.45	300.0	100.3	0.1594	tenant-b's quota 4000/s, burst 1000; tenant-a flooding at 100/s

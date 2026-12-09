@@ -1,0 +1,73 @@
+Using request distribution 'zipfian' a keyrange of [0 100000]
+***************** properties *****************
+"kv.url"="http://localhost:8080"
+"dotransactions"="true"
+"readproportion"="1"
+"command"="run"
+"fieldlength"="100"
+"requestdistribution"="zipfian"
+"target"="200"
+"writeallfields"="true"
+"fieldcount"="10"
+"insertorder"="hashed"
+"table"="usertable"
+"kv.ratelimit"="100"
+"workload"="core"
+"insertproportion"="0"
+"threadcount"="16"
+"updateproportion"="0"
+"scanproportion"="0"
+"readallfields"="true"
+"recordcount"="100000"
+"operationcount"="100000000"
+**********************************************
+READ   - Takes(s): 10.0, Count: 1008, OPS: 100.8, Avg(us): 154808, Min(us): 707, Max(us): 164863, 50th(us): 159999, 90th(us): 161407, 95th(us): 162047, 99th(us): 163327, 99.9th(us): 164479, 99.99th(us): 164863
+TOTAL  - Takes(s): 10.0, Count: 1008, OPS: 100.8, Avg(us): 154808, Min(us): 707, Max(us): 164863, 50th(us): 159999, 90th(us): 161407, 95th(us): 162047, 99th(us): 163327, 99.9th(us): 164479, 99.99th(us): 164863
+READ   - Takes(s): 20.0, Count: 2008, OPS: 100.4, Avg(us): 157392, Min(us): 707, Max(us): 172287, 50th(us): 159999, 90th(us): 161535, 95th(us): 162175, 99th(us): 163455, 99.9th(us): 165631, 99.99th(us): 172287
+TOTAL  - Takes(s): 20.0, Count: 2008, OPS: 100.4, Avg(us): 157392, Min(us): 707, Max(us): 172287, 50th(us): 159999, 90th(us): 161535, 95th(us): 162175, 99th(us): 163455, 99.9th(us): 165631, 99.99th(us): 172287
+READ   - Takes(s): 30.0, Count: 3008, OPS: 100.3, Avg(us): 158256, Min(us): 707, Max(us): 172287, 50th(us): 159999, 90th(us): 161535, 95th(us): 162175, 99th(us): 163583, 99.9th(us): 167039, 99.99th(us): 172287
+TOTAL  - Takes(s): 30.0, Count: 3008, OPS: 100.3, Avg(us): 158256, Min(us): 707, Max(us): 172287, 50th(us): 159999, 90th(us): 161535, 95th(us): 162175, 99th(us): 163583, 99.9th(us): 167039, 99.99th(us): 172287
+READ   - Takes(s): 40.0, Count: 4008, OPS: 100.2, Avg(us): 158690, Min(us): 707, Max(us): 172287, 50th(us): 159999, 90th(us): 161535, 95th(us): 162175, 99th(us): 163839, 99.9th(us): 167039, 99.99th(us): 172287
+TOTAL  - Takes(s): 40.0, Count: 4008, OPS: 100.2, Avg(us): 158690, Min(us): 707, Max(us): 172287, 50th(us): 159999, 90th(us): 161535, 95th(us): 162175, 99th(us): 163839, 99.9th(us): 167039, 99.99th(us): 172287
+READ   - Takes(s): 50.0, Count: 5008, OPS: 100.2, Avg(us): 158949, Min(us): 707, Max(us): 173567, 50th(us): 159999, 90th(us): 161535, 95th(us): 162303, 99th(us): 163839, 99.9th(us): 167423, 99.99th(us): 172287
+TOTAL  - Takes(s): 50.0, Count: 5008, OPS: 100.2, Avg(us): 158949, Min(us): 707, Max(us): 173567, 50th(us): 159999, 90th(us): 161535, 95th(us): 162303, 99th(us): 163839, 99.9th(us): 167423, 99.99th(us): 172287
+READ   - Takes(s): 60.0, Count: 6009, OPS: 100.2, Avg(us): 159121, Min(us): 707, Max(us): 174207, 50th(us): 159999, 90th(us): 161535, 95th(us): 162303, 99th(us): 163711, 99.9th(us): 167423, 99.99th(us): 173567
+TOTAL  - Takes(s): 60.0, Count: 6009, OPS: 100.2, Avg(us): 159121, Min(us): 707, Max(us): 174207, 50th(us): 159999, 90th(us): 161535, 95th(us): 162303, 99th(us): 163711, 99.9th(us): 167423, 99.99th(us): 173567
+READ   - Takes(s): 70.0, Count: 7008, OPS: 100.1, Avg(us): 159247, Min(us): 707, Max(us): 174207, 50th(us): 159999, 90th(us): 161535, 95th(us): 162303, 99th(us): 163583, 99.9th(us): 167039, 99.99th(us): 173567
+TOTAL  - Takes(s): 70.0, Count: 7008, OPS: 100.1, Avg(us): 159247, Min(us): 707, Max(us): 174207, 50th(us): 159999, 90th(us): 161535, 95th(us): 162303, 99th(us): 163583, 99.9th(us): 167039, 99.99th(us): 173567
+READ   - Takes(s): 80.0, Count: 8008, OPS: 100.1, Avg(us): 159341, Min(us): 707, Max(us): 174207, 50th(us): 159999, 90th(us): 161535, 95th(us): 162303, 99th(us): 163583, 99.9th(us): 166783, 99.99th(us): 173567
+TOTAL  - Takes(s): 80.0, Count: 8008, OPS: 100.1, Avg(us): 159341, Min(us): 707, Max(us): 174207, 50th(us): 159999, 90th(us): 161535, 95th(us): 162303, 99th(us): 163583, 99.9th(us): 166783, 99.99th(us): 173567
+READ   - Takes(s): 90.0, Count: 9008, OPS: 100.1, Avg(us): 159412, Min(us): 707, Max(us): 203263, 50th(us): 159999, 90th(us): 161663, 95th(us): 162303, 99th(us): 163839, 99.9th(us): 169343, 99.99th(us): 195071
+TOTAL  - Takes(s): 90.0, Count: 9008, OPS: 100.1, Avg(us): 159412, Min(us): 707, Max(us): 203263, 50th(us): 159999, 90th(us): 161663, 95th(us): 162303, 99th(us): 163839, 99.9th(us): 169343, 99.99th(us): 195071
+READ   - Takes(s): 100.0, Count: 10008, OPS: 100.1, Avg(us): 159470, Min(us): 707, Max(us): 203263, 50th(us): 159999, 90th(us): 161663, 95th(us): 162303, 99th(us): 163839, 99.9th(us): 169343, 99.99th(us): 195071
+TOTAL  - Takes(s): 100.0, Count: 10008, OPS: 100.1, Avg(us): 159470, Min(us): 707, Max(us): 203263, 50th(us): 159999, 90th(us): 161663, 95th(us): 162303, 99th(us): 163839, 99.9th(us): 169343, 99.99th(us): 195071
+READ   - Takes(s): 110.0, Count: 11009, OPS: 100.1, Avg(us): 159518, Min(us): 707, Max(us): 203263, 50th(us): 159999, 90th(us): 161663, 95th(us): 162303, 99th(us): 163839, 99.9th(us): 170751, 99.99th(us): 195071
+TOTAL  - Takes(s): 110.0, Count: 11009, OPS: 100.1, Avg(us): 159518, Min(us): 707, Max(us): 203263, 50th(us): 159999, 90th(us): 161663, 95th(us): 162303, 99th(us): 163839, 99.9th(us): 170751, 99.99th(us): 195071
+READ   - Takes(s): 120.0, Count: 12009, OPS: 100.1, Avg(us): 159557, Min(us): 707, Max(us): 203263, 50th(us): 159999, 90th(us): 161663, 95th(us): 162303, 99th(us): 163967, 99.9th(us): 170367, 99.99th(us): 195071
+TOTAL  - Takes(s): 120.0, Count: 12009, OPS: 100.1, Avg(us): 159557, Min(us): 707, Max(us): 203263, 50th(us): 159999, 90th(us): 161663, 95th(us): 162303, 99th(us): 163967, 99.9th(us): 170367, 99.99th(us): 195071
+READ   - Takes(s): 130.0, Count: 13008, OPS: 100.1, Avg(us): 159590, Min(us): 707, Max(us): 203263, 50th(us): 159999, 90th(us): 161663, 95th(us): 162303, 99th(us): 163967, 99.9th(us): 169599, 99.99th(us): 195071
+TOTAL  - Takes(s): 130.0, Count: 13008, OPS: 100.1, Avg(us): 159590, Min(us): 707, Max(us): 203263, 50th(us): 159999, 90th(us): 161663, 95th(us): 162303, 99th(us): 163967, 99.9th(us): 169599, 99.99th(us): 195071
+READ   - Takes(s): 140.0, Count: 14008, OPS: 100.1, Avg(us): 159619, Min(us): 707, Max(us): 203263, 50th(us): 159999, 90th(us): 161663, 95th(us): 162303, 99th(us): 163967, 99.9th(us): 169599, 99.99th(us): 195071
+TOTAL  - Takes(s): 140.0, Count: 14008, OPS: 100.1, Avg(us): 159619, Min(us): 707, Max(us): 203263, 50th(us): 159999, 90th(us): 161663, 95th(us): 162303, 99th(us): 163967, 99.9th(us): 169599, 99.99th(us): 195071
+READ   - Takes(s): 150.0, Count: 15008, OPS: 100.1, Avg(us): 159644, Min(us): 707, Max(us): 203263, 50th(us): 159999, 90th(us): 161663, 95th(us): 162303, 99th(us): 163967, 99.9th(us): 169599, 99.99th(us): 187647
+TOTAL  - Takes(s): 150.0, Count: 15008, OPS: 100.1, Avg(us): 159644, Min(us): 707, Max(us): 203263, 50th(us): 159999, 90th(us): 161663, 95th(us): 162303, 99th(us): 163967, 99.9th(us): 169599, 99.99th(us): 187647
+READ   - Takes(s): 160.0, Count: 16008, OPS: 100.1, Avg(us): 159666, Min(us): 707, Max(us): 203263, 50th(us): 159999, 90th(us): 161663, 95th(us): 162431, 99th(us): 163967, 99.9th(us): 169599, 99.99th(us): 187647
+TOTAL  - Takes(s): 160.0, Count: 16008, OPS: 100.1, Avg(us): 159666, Min(us): 707, Max(us): 203263, 50th(us): 159999, 90th(us): 161663, 95th(us): 162431, 99th(us): 163967, 99.9th(us): 169599, 99.99th(us): 187647
+READ   - Takes(s): 170.0, Count: 17008, OPS: 100.0, Avg(us): 159685, Min(us): 707, Max(us): 203263, 50th(us): 160127, 90th(us): 161791, 95th(us): 162431, 99th(us): 164095, 99.9th(us): 170367, 99.99th(us): 187647
+TOTAL  - Takes(s): 170.0, Count: 17008, OPS: 100.0, Avg(us): 159685, Min(us): 707, Max(us): 203263, 50th(us): 160127, 90th(us): 161791, 95th(us): 162431, 99th(us): 164095, 99.9th(us): 170367, 99.99th(us): 187647
+2026/12/09 16:50:23 request failed (1): context canceled
+2026/12/09 16:50:23 request failed (2): context canceled
+2026/12/09 16:50:23 request failed (3): context canceled
+2026/12/09 16:50:23 request failed (4): context canceled
+2026/12/09 16:50:23 request failed (5): context canceled
+2026/12/09 16:50:23 request failed (6): context canceled
+2026/12/09 16:50:23 request failed (7): context canceled
+2026/12/09 16:50:23 request failed (8): context canceled
+2026/12/09 16:50:23 request failed (9): context canceled
+2026/12/09 16:50:23 request failed (10): context canceled
+**********************************************
+run finished, takes 2m59.996s
+READ   - Takes(s): 180.0, Count: 18008, OPS: 100.0, Avg(us): 159702, Min(us): 707, Max(us): 203263, 50th(us): 160127, 90th(us): 161791, 95th(us): 162431, 99th(us): 164095, 99.9th(us): 171391, 99.99th(us): 193023
+READ_ERROR - Takes(s): 0.0, Count: 16, OPS: 8607.4, Avg(us): 78968, Min(us): 4712, Max(us): 153471, 50th(us): 75647, 90th(us): 131711, 95th(us): 144383, 99th(us): 153471, 99.9th(us): 153471, 99.99th(us): 153471
+TOTAL  - Takes(s): 180.0, Count: 18008, OPS: 100.0, Avg(us): 159702, Min(us): 707, Max(us): 203263, 50th(us): 160127, 90th(us): 161791, 95th(us): 162431, 99th(us): 164095, 99.9th(us): 171391, 99.99th(us): 193023
+throttling: 429s 0, retries 0, failed after 3 retries 0, waited 47m19.697s, last pace 100.0/s burst 10

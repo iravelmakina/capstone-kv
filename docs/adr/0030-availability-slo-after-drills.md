@@ -7,6 +7,8 @@
 - Supersedes in part ADR-0026: the availability value and the arithmetic behind it ("fits
   about three leader changes per hour"), and its worry about reads during a node stop.
   Read and write p99 (15 and 60 ms) are unchanged.
+- Superseded in part by ADR-0046: the SLI and the budget alerts' traffic guard leave out
+  requests answered 429.
 
 ## Context
 

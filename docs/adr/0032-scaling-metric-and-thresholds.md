@@ -7,6 +7,8 @@
 - Supersedes in part ADR-0031: one more histogram edge (12 ms). Its other edges stay.
 - Superseded in part by ADR-0037: no read scale-out (the coordinator saturates on reads
   first); `CoordinatorBound` covers reads and the coordinator's CPU.
+- Superseded in part by ADR-0052: the scale-in guard's total rate counts only requests
+  routed to a shard (`shard!=""`).
 
 ## Context
 

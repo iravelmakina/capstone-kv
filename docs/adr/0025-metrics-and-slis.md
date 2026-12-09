@@ -5,6 +5,8 @@
   approved; revised after the AI design review (`docs/m4/ai-review.md`).
 - Superseded in part by ADR-0031: the histogram buckets (18 edges, adding 6, 10, 20, 40
   and 50 ms; the SLO edges stay).
+- Superseded in part by ADR-0046: the availability SLI leaves out requests answered 429,
+  and the p99 recording rules count only requests routed to a shard (`shard!=""`).
 - Date: 2026-11-27
 
 ## Context

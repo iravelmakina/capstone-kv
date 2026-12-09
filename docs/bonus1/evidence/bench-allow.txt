@@ -1,0 +1,53 @@
+# BenchmarkAllow (task 2.4), 2026-12-09T08:27Z, commit base ffff06a
+# go test -run '^$' -bench Allow -benchmem -cpu 1,4,12 -count 3 ./internal/quota
+goos: darwin
+goarch: arm64
+pkg: github.com/iravelmakina/capstone-kv/internal/quota
+cpu: Apple M4 Pro
+BenchmarkAllow/no_quota            	339740948	         3.352 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/no_quota            	360317844	         3.353 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/no_quota            	357899353	         3.365 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/no_quota-4          	1000000000	         1.019 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/no_quota-4          	1000000000	         0.9253 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/no_quota-4          	1000000000	         0.9347 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/no_quota-12         	1000000000	         0.4018 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/no_quota-12         	1000000000	         0.4195 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/no_quota-12         	1000000000	         0.4041 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_accepted    	17958012	        65.85 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_accepted    	17450282	        66.14 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_accepted    	18329156	        65.26 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_accepted-4  	 8705016	       136.9 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_accepted-4  	 8595482	       138.8 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_accepted-4  	 8725262	       137.4 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_accepted-12 	 6852998	       176.1 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_accepted-12 	 6731523	       176.4 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_accepted-12 	 6839486	       176.3 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_accepted_with_instance_ID            	18031148	        66.31 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_accepted_with_instance_ID            	18270332	        66.52 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_accepted_with_instance_ID            	17998503	        66.17 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_accepted_with_instance_ID-4          	 8708125	       139.3 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_accepted_with_instance_ID-4          	 8717608	       138.6 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_accepted_with_instance_ID-4          	 8782251	       136.3 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_accepted_with_instance_ID-12         	 6707479	       179.9 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_accepted_with_instance_ID-12         	 6634220	       177.1 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_accepted_with_instance_ID-12         	 6817953	       177.5 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_refused                              	17151268	        70.91 ns/op	         0.0000347 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_refused                              	17254032	        71.25 ns/op	         0.0000348 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_refused                              	16925733	        70.07 ns/op	         0.0000345 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_refused-4                            	 8228533	       147.4 ns/op	         0.0000723 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_refused-4                            	 8151988	       148.5 ns/op	         0.0000729 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_refused-4                            	 8096266	       144.5 ns/op	         0.0000713 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_refused-12                           	 6264061	       191.7 ns/op	         0.0000942 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_refused-12                           	 6197200	       195.7 ns/op	         0.0000960 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/one_key_refused-12                           	 6329124	       190.6 ns/op	         0.0000935 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/key_per_goroutine_accepted                   	17303491	        67.78 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/key_per_goroutine_accepted                   	17753349	        67.48 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/key_per_goroutine_accepted                   	17877150	        67.52 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/key_per_goroutine_accepted-4                 	23853340	        47.45 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/key_per_goroutine_accepted-4                 	24608464	        50.65 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/key_per_goroutine_accepted-4                 	21930709	        49.84 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/key_per_goroutine_accepted-12                	 9001689	       132.8 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/key_per_goroutine_accepted-12                	 9012552	       132.4 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+BenchmarkAllow/key_per_goroutine_accepted-12                	 9021094	       132.9 ns/op	         1.000 accepted/op	       0 B/op	       0 allocs/op
+PASS
+ok  	github.com/iravelmakina/capstone-kv/internal/quota	57.679s

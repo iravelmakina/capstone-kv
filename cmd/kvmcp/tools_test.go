@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -25,6 +26,9 @@ type fakeStore struct {
 	page  string     // the answer to a listing (GET /v1/tables/{t}/items)
 	query url.Values // the last listing's query
 	ids   []string   // X-Request-ID of every request, in order
+
+	refuse int             // answer this many of the next requests 429 (Bonus 1), after the key check
+	slept  []time.Duration // the waits before retries, recorded instead of slept
 }
 
 var fakeKeys = map[string][]string{"rw": {"read", "write"}, "rwd": {"read", "write", "delete"}}
@@ -36,6 +40,16 @@ func (f *fakeStore) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	scopes, ok := fakeKeys[strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")]
 	if !ok {
 		http.Error(w, `{"error":"a valid API key is required"}`, 401)
+		return
+	}
+	if f.refuse > 0 { // the coordinator checks the quota before the scope
+		f.refuse--
+		w.Header().Set("KV-Quota-Limit", "20")
+		w.Header().Set("KV-Quota-Burst", "20")
+		w.Header().Set("KV-Quota-Instances", "1")
+		w.Header().Set("Retry-After", "1")
+		w.WriteHeader(429)
+		w.Write([]byte(`{"error":"quota exceeded for key mcp: 20 requests/s, burst 20","retryAfterMs":20}`))
 		return
 	}
 	need := map[string]string{"GET": "read", "HEAD": "read", "PUT": "write", "DELETE": "delete"}[r.Method]
@@ -112,7 +126,14 @@ func sessionMode(t *testing.T, key string, readOnly bool) (*mcp.ClientSession, *
 	f := &fakeStore{items: map[string]string{}, stamp: map[string]uint64{}}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
-	server := newServer(&storeClient{base: srv.URL, key: key, http: srv.Client()}, readOnly)
+	store := &storeClient{base: srv.URL, key: key, http: srv.Client()}
+	store.sleep = func(_ context.Context, d time.Duration) error {
+		f.mu.Lock()
+		f.slept = append(f.slept, d)
+		f.mu.Unlock()
+		return nil
+	}
+	server := newServer(store, readOnly)
 	st, ct := mcp.NewInMemoryTransports()
 	ctx := context.Background()
 	if _, err := server.Connect(ctx, st, nil); err != nil {
@@ -286,7 +307,7 @@ func TestOutcomeNames(t *testing.T) {
 	superseded := http.Header{}
 	superseded.Set("X-KV-Superseded", "true")
 	for status, want := range map[int]string{200: "success", 204: "success", 404: "not_found", 401: "not_permitted",
-		403: "not_permitted", 412: "conflict", 400: "invalid", 503: "unavailable", 504: "outcome_unknown", 500: "error"} {
+		403: "not_permitted", 412: "conflict", 400: "invalid", 503: "unavailable", 504: "outcome_unknown", 429: "throttled", 500: "error"} {
 		if got := outcome(status, http.Header{}); got != want {
 			t.Errorf("outcome(%d) = %s, want %s", status, got, want)
 		}
@@ -385,5 +406,93 @@ func TestListItemsOutcomes(t *testing.T) {
 	f.page = `not json`
 	if r, isErr := callList(t, cs, map[string]any{"table": "users"}); r.Outcome != "error" || !isErr {
 		t.Fatalf("bad page: %+v", r)
+	}
+}
+
+// Spec client-rate-limiting "The agent is over its quota": read_item answered 429 four
+// times is outcome throttled with retry_after_ms, a tool error, and not "not found". The
+// four attempts each have their request ID; three waits came before the retries, each the
+// 20 ms wait plus up to J × 2^(k−1), J = max(20 ms, 10 × 1 / 20 s) = 500 ms.
+func TestThrottledAfterRetries(t *testing.T) {
+	cs, f := session(t, "rw")
+	callTool(t, cs, "create_item", with(key("u1"), "value", map[string]any{"a": 1}))
+	f.mu.Lock()
+	f.refuse, f.ids = 4, nil
+	f.mu.Unlock()
+	r, isErr := callTool(t, cs, "read_item", key("u1"))
+	if r.Outcome != "throttled" || r.RetryAfterMs != 20 || !isErr || r.Value != "" {
+		t.Fatalf("result %+v (tool error %v), want throttled with retry_after_ms 20", r, isErr)
+	}
+	if len(r.RequestIDs) != 4 || len(f.ids) != 4 {
+		t.Fatalf("%d request IDs, %d requests; want 4 and 4 (no fifth)", len(r.RequestIDs), len(f.ids))
+	}
+	for k, d := range f.slept {
+		if hi := 20*time.Millisecond + 500*time.Millisecond<<k; d < 20*time.Millisecond || d >= hi {
+			t.Errorf("wait before retry %d: %v, want [20ms, %v)", k+1, d, hi)
+		}
+	}
+	if len(f.slept) != 3 {
+		t.Fatalf("%d waits, want 3", len(f.slept))
+	}
+}
+
+// One 429, then the answer: the tool returns the item as if nothing happened, with both
+// request IDs.
+func TestOneRefusalRetried(t *testing.T) {
+	cs, f := session(t, "rw")
+	callTool(t, cs, "create_item", with(key("u1"), "value", map[string]any{"a": 1}))
+	f.mu.Lock()
+	f.refuse = 1
+	f.mu.Unlock()
+	r, isErr := callTool(t, cs, "read_item", key("u1"))
+	if r.Outcome != "found" || isErr || r.RetryAfterMs != 0 || len(r.RequestIDs) != 2 {
+		t.Fatalf("result %+v (tool error %v), want found after one retry", r, isErr)
+	}
+}
+
+// The other tools report throttled the same way.
+func TestListToolsThrottled(t *testing.T) {
+	cs, f := session(t, "rw")
+	f.mu.Lock()
+	f.refuse = 8
+	f.mu.Unlock()
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+	}{{"list_tables", map[string]any{}}, {"list_items", map[string]any{"table": "users"}}} {
+		res, err := cs.CallTool(context.Background(), &mcp.CallToolParams{Name: c.tool, Arguments: c.args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := json.Marshal(res.StructuredContent)
+		var r struct {
+			Outcome      string `json:"outcome"`
+			RetryAfterMs int64  `json:"retry_after_ms"`
+		}
+		json.Unmarshal(raw, &r)
+		if r.Outcome != "throttled" || r.RetryAfterMs != 20 || !res.IsError {
+			t.Errorf("%s: %s (tool error %v), want throttled with retry_after_ms 20", c.tool, raw, res.IsError)
+		}
+	}
+}
+
+// The jitter window is J × 2^k: J is the wait alone without quota headers, and
+// max(wait, 10 × instances / limit) with them (20/s, one instance: 500 ms).
+func TestJitterWindow(t *testing.T) {
+	h := http.Header{}
+	h.Set("KV-Quota-Limit", "20")
+	h.Set("KV-Quota-Instances", "1")
+	for _, c := range []struct {
+		h      http.Header
+		k      int
+		window time.Duration
+	}{{http.Header{}, 0, 20 * time.Millisecond}, {http.Header{}, 2, 80 * time.Millisecond}, {h, 0, 500 * time.Millisecond}} {
+		most := time.Duration(0)
+		for i := 0; i < 200; i++ {
+			most = max(most, jitter(20*time.Millisecond, c.h, c.k))
+		}
+		if most >= c.window || most < c.window/2 {
+			t.Errorf("headers %v, retry %d: largest of 200 jitters %v, want within [%v/2, %v)", c.h, c.k+1, most, c.window, c.window)
+		}
 	}
 }

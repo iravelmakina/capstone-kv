@@ -1,0 +1,46 @@
+release 7050e0255ccd, client i-0923a023ad3221350 -> http://10.20.5.123:8080, Bonus 1 throttling, label: bonus1, SSM status: Success
+Completed 5.9 KiB/5.9 KiB (92.2 KiB/s) with 1 file(s) remainingdownload: s3://velmakina-kv-artifacts-<ACCOUNT_ID>/bench/7050e0255ccd/throttle-aws.sh to ../../tmp/throttle-aws.sh
+== throttle-aws 7050e0255ccd -> http://10.20.5.123:8080, phases: load l2 l3 a2 floods (19:18:36)
+== load (19:18:36)
+load finished, takes 2m12.603s
+INSERT - Takes(s): 132.6, Count: 100000, OPS: 754.2, Avg(us): 21074, Min(us): 5740, Max(us): 201599, 50th(us): 20223, 90th(us): 32655, 95th(us): 36063, 99th(us): 43647, 99.9th(us): 86463, 99.99th(us):
+run l2-quota 1796844049 1796844649 tenant-a (16 threads, quota 100/s burst 50) next to tenant-b
+l2-quota-b: READ 89630 ops 149.4/s p99 12.8ms; READ_ERROR 1 ops 556.1/s p99 0.8ms; TOTAL 179999 ops 300.0/s p99 18.8ms; UPDATE_ERROR 1 ops 669.5/s p99 8.0ms; UPDATE 90369 ops 150.6/s p99 24.6ms; throttling: 429s 0, retries 0, failed after 3 retries 0, waited 0s, last pace off
+l2-quota-a: READ 30158 ops 50.3/s p99 621.6ms; READ_ERROR 3147 ops 5.2/s p99 721.9ms; TOTAL 60049 ops 100.1/s p99 629.8ms; UPDATE_ERROR 3134 ops 5.2/s p99 711.7ms; UPDATE 29891 ops 49.8/s p99 634.4ms; throttling: 429s 72841, retries 66574, failed after 3 retries 6267, waited 2h12m6.746s, last pace off
+run l2-noquota 1796844649 1796844949 the same flooder on ops (no quota) next to tenant-b
+l2-noquota-b: READ 44942 ops 149.8/s p99 13.8ms; TOTAL 89994 ops 300.0/s p99 50.2ms; UPDATE_ERROR 6 ops 4996.6/s p99 15.8ms; UPDATE 45052 ops 150.2/s p99 58.0ms; throttling: 429s 0, retries 0, failed after 3 retries 0, waited 0s, last pace off
+l2-noquota-a: READ 189342 ops 631.1/s p99 10.7ms; READ_ERROR 3 ops 1882.6/s p99 1.7ms; TOTAL 378648 ops 1262.2/s p99 45.9ms; UPDATE_ERROR 13 ops 8040.5/s p99 24.1ms; UPDATE 189306 ops 631.0/s p99 50.2ms; throttling: 429s 0, retries 0, failed after 3 retries 0, waited 0s, last pace off
+run l2-alone 1796844949 1796845249 tenant-b alone
+l2-alone-b: READ 45026 ops 150.1/s p99 8.8ms; TOTAL 90000 ops 300.0/s p99 14.2ms; UPDATE 44974 ops 149.9/s p99 16.9ms; throttling: 429s 0, retries 0, failed after 3 retries 0, waited 0s, last pace off
+run l3-auto 1796845249 1796845429 kv.ratelimit=auto, 4 processes x 16 threads, target 200 each
+l3-auto-b1: READ 16053 ops 89.2/s p99 222.7ms; READ_ERROR 31 ops 0.2/s p99 245.4ms; TOTAL 16053 ops 89.2/s p99 222.7ms; throttling: 429s 114, retries 99, failed after 3 retries 15, waited 47m19.238s, last pace 90.0/s burst 9
+l3-auto-b2: READ 16057 ops 89.2/s p99 222.7ms; READ_ERROR 28 ops 0.2/s p99 256.5ms; TOTAL 16057 ops 89.2/s p99 222.7ms; throttling: 429s 112, retries 100, failed after 3 retries 12, waited 47m22.915s, last pace 90.0/s burst 9
+l3-auto-b3: READ 16063 ops 89.2/s p99 222.7ms; READ_ERROR 25 ops 0.1/s p99 218.5ms; TOTAL 16063 ops 89.2/s p99 222.7ms; throttling: 429s 109, retries 100, failed after 3 retries 9, waited 47m19.467s, last pace 90.0/s burst 9
+l3-auto-b4: READ 16043 ops 89.1/s p99 222.7ms; READ_ERROR 27 ops 0.2/s p99 245.0ms; TOTAL 16043 ops 89.1/s p99 222.7ms; throttling: 429s 115, retries 104, failed after 3 retries 11, waited 47m22.878s, last pace 90.0/s burst 9
+run l3-off 1796845445 1796845625 kv.ratelimit=off, 4 processes x 16 threads, target 200 each
+l3-off-b1: READ 18087 ops 100.5/s p99 257.2ms; READ_ERROR 6922 ops 38.6/s p99 247.9ms; TOTAL 18087 ops 100.5/s p99 257.2ms; throttling: 429s 51369, retries 44463, failed after 3 retries 6906, waited 39m6.156s, last pace off
+l3-off-b2: READ 17954 ops 99.7/s p99 256.6ms; READ_ERROR 6978 ops 38.9/s p99 247.8ms; TOTAL 17954 ops 99.7/s p99 256.6ms; throttling: 429s 51543, retries 44581, failed after 3 retries 6962, waited 39m9.021s, last pace off
+l3-off-b3: READ 18089 ops 100.5/s p99 255.4ms; READ_ERROR 6956 ops 38.7/s p99 248.6ms; TOTAL 18089 ops 100.5/s p99 255.4ms; throttling: 429s 51466, retries 44526, failed after 3 retries 6940, waited 39m4.583s, last pace off
+l3-off-b4: READ 17966 ops 99.8/s p99 257.4ms; READ_ERROR 7044 ops 39.2/s p99 248.2ms; TOTAL 17966 ops 99.8/s p99 257.4ms; throttling: 429s 51514, retries 44486, failed after 3 retries 7028, waited 39m8.469s, last pace off
+run a2-noquota 1796845641 1796845761 ops key, no quota
+a2-noquota: READ 365631 ops 3046.9/s p99 43.6ms; READ_ERROR 60 ops 30493.2/s p99 23.5ms; TOTAL 384742 ops 3206.2/s p99 43.7ms; UPDATE_ERROR 3 ops 5136.0/s p99 16.0ms; UPDATE 19111 ops 159.3/s p99 48.5ms; throttling: 429s 0, retries 0, failed after 3 retries 0, waited 0s, last pace off
+run a2-quota 1796845761 1796845881 quota-big key, quota 100000/s
+a2-quota: READ 365796 ops 3048.5/s p99 43.3ms; READ_ERROR 59 ops 36695.5/s p99 22.4ms; TOTAL 384996 ops 3208.4/s p99 43.4ms; UPDATE_ERROR 5 ops 3361.8/s p99 17.4ms; UPDATE 19200 ops 160.0/s p99 46.9ms; throttling: 429s 0, retries 0, failed after 3 retries 0, waited 0s, last pace off
+run a2-noquota2 1796845881 1796846001 ops key, no quota, again (the order's effect)
+a2-noquota2: READ 373751 ops 3114.5/s p99 42.1ms; READ_ERROR 58 ops 18313.2/s p99 25.2ms; TOTAL 393231 ops 3276.8/s p99 42.2ms; UPDATE_ERROR 3 ops 1992.8/s p99 23.9ms; UPDATE 19480 ops 162.3/s p99 44.9ms; throttling: 429s 0, retries 0, failed after 3 retries 0, waited 0s, last pace off
+run flood0 1796846001 1796846061 no flood
+flood0-b: READ 17999 ops 300.0/s p99 4.4ms; READ_ERROR 1 ops 7390.0/s p99 0.9ms; TOTAL 17999 ops 300.0/s p99 4.4ms; throttling: 429s 0, retries 0, failed after 3 retries 0, waited 0s, last pace off
+run flood4 1796846061 1796846121 tenant-a flooding with 4 threads
+flood4-b: READ 18000 ops 300.0/s p99 3.5ms; TOTAL 18000 ops 300.0/s p99 3.5ms; throttling: 429s 0, retries 0, failed after 3 retries 0, waited 0s, last pace off
+flood4-a: READ 6049 ops 100.8/s p99 320.0ms; READ_ERROR 19 ops 0.3/s p99 612.4ms; TOTAL 6049 ops 100.8/s p99 320.0ms; throttling: 429s 1190, retries 1174, failed after 3 retries 16, waited 1m55.634s, last pace off
+run flood16 1796846121 1796846181 tenant-a flooding with 16 threads
+flood16-b: READ 18000 ops 300.0/s p99 4.1ms; TOTAL 18000 ops 300.0/s p99 4.1ms; throttling: 429s 0, retries 0, failed after 3 retries 0, waited 0s, last pace off
+flood16-a: READ 6000 ops 100.0/s p99 630.8ms; READ_ERROR 537 ops 9.0/s p99 727.0ms; TOTAL 6000 ops 100.0/s p99 630.8ms; throttling: 429s 7621, retries 7099, failed after 3 retries 522, waited 13m37.939s, last pace off
+run flood64 1796846181 1796846241 tenant-a flooding with 64 threads
+flood64-b: READ 18000 ops 300.0/s p99 3.2ms; READ_ERROR 1 ops 6133.5/s p99 1.1ms; TOTAL 18000 ops 300.0/s p99 3.2ms; throttling: 429s 0, retries 0, failed after 3 retries 0, waited 0s, last pace off
+flood64-a: READ 5998 ops 100.0/s p99 683.5ms; READ_ERROR 5710 ops 95.5/s p99 710.7ms; TOTAL 5998 ops 100.0/s p99 683.5ms; throttling: 429s 32867, retries 27221, failed after 3 retries 5646, waited 1h1m3.551s, last pace off
+run flood256 1796846241 1796846301 tenant-a flooding with 256 threads
+flood256-b: READ 17999 ops 300.0/s p99 4.5ms; READ_ERROR 1 ops 1138.0/s p99 1.3ms; TOTAL 17999 ops 300.0/s p99 4.5ms; throttling: 429s 0, retries 0, failed after 3 retries 0, waited 0s, last pace off
+flood256-a: READ 5998 ops 100.0/s p99 700.4ms; READ_ERROR 31620 ops 528.7/s p99 715.3ms; TOTAL 5998 ops 100.0/s p99 700.4ms; throttling: 429s 136100, retries 104735, failed after 3 retries 31365, waited 4h11m39.011s, last pace off
+== done (19:58:21)
+
