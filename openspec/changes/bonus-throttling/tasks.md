@@ -36,7 +36,7 @@
 ## 5. Monitoring
 
 - [x] 5.1 `monitoring/rules.yml`: availability SLI, `kv:errors:ratio_rate*` and the budget alerts' traffic guard without `code=~"401|403|429"`; `shard!=""` on the p99 recording rules; `kv:throttled:ratio_rate5m` and `…_rate1m` by principal; `ClientThrottled` (info, both windows) — `promtool test rules` cases: ADR-0046's example (500/s at 20% 5xx plus 4,500/s of 429) fires `ErrorBudgetFastBurn`, and so does the same with 4,500/s of 401; 429s alone fire nothing but `ClientThrottled`; 500/s for 30 s on a 100/s key, then 90/s, doesn't fire it; existing cases still pass
-- [ ] 5.2 Dashboard "Quotas" row (accepted rate against `kv_quota_rate`, 429s/s, client instances, refused share of paced requests per key) — `scripts/grafana-check.py` passes
+- [x] 5.2 Dashboard "Quotas" row (accepted rate against `kv_quota_rate`, 429s/s, client instances, refused share of paced requests per key) — `scripts/grafana-check.py` passes
 - [x] 5.3 Runbook entry `ClientThrottled` in `docs/m4/runbook.md`: what it means, how to see which client, how to raise a quota locally and in AWS
 
 ## 6. Clients
@@ -47,9 +47,9 @@
 
 ## 7. Local demonstration and measurements
 
-- [ ] 7.1 `make test`, `promtool test rules` and `make local-up` with the new keys; smoke test passes
-- [ ] 7.2 L0 calibration: `kvbench` `off` with the `ops` key, threads raised until `tenant-b`'s p99 visibly worsens; L2 noisy neighbour: that flooder on `tenant-a` for 10 min while `kvbench` runs workload A on `tenant-b` at 300 ops/s; the same with `tenant-a`'s quota removed; and `tenant-b` alone — accepted rates, 429 shares, `tenant-b`'s p99 in all three, `ClientThrottled` firing for `tenant-a` only
-- [ ] 7.3 L3 horizontal client: 4 `kvbench` processes on `tenant-b`, 16 threads and `target=200` each, 3 min per mode (`off`, `100`, `200`, `auto`), then `auto` with 96 threads; L3b: one process at `target=400` and three at 20, `auto` and `off` — accepted rate, 429 share, utilisation, time waited per mode
+- [x] 7.1 `make test`, `promtool test rules` and `make local-up` with the new keys; smoke test passes
+- [x] 7.2 L0 calibration: `kvbench` `off` with the `ops` key, threads raised until `tenant-b`'s p99 visibly worsens; L2 noisy neighbour: that flooder on `tenant-a` for 10 min while `kvbench` runs workload A on `tenant-b` at 300 ops/s; the same with `tenant-a`'s quota removed; and `tenant-b` alone — accepted rates, 429 shares, `tenant-b`'s p99 in all three, `ClientThrottled` firing for `tenant-a` only
+- [x] 7.3 L3 horizontal client: 4 `kvbench` processes on `tenant-b`, 16 threads and `target=200` each, 3 min per mode (`off`, `100`, `200`, `auto`), then `auto` with 96 threads; L3b: one process at `target=400` and three at 20, `auto` and `off` — accepted rate, 429 share, utilisation, time waited per mode
 - [ ] 7.4 L4 instances 2 → 4 → 2 in `auto`; L5 `tenant-a`'s rate 100 → 200 while L2 runs — `kv_quota_client_instances` and accepted rate over time from Prometheus
 - [ ] 7.6 L6 limiter cost: `BenchmarkAllow`; workload B near the coordinator's saturation with the `ops` key and with a key whose quota is above the load (maximum throughput), pprof during the second (`quota.*` share); `tenant-a` flooded with 429s at rising rates (coordinator CPU per 1,000 429s/s, the rate at which `tenant-b`'s p99 moves)
 - [ ] 7.5 `docs/bonus1/throttling.md` (local section): the algorithm comparison in short, each run's numbers against the design's pass column, dashboard screenshots, what didn't match and why; raw output in `docs/bonus1/evidence/local.txt`

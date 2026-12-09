@@ -1,0 +1,6 @@
+run	secs	b_accepted_per_s	b_429_share	a_accepted_per_s	a_429_share	b_read_p99_ms	b_update_p99_ms	b_ops	other_ops	coord_cores	note
+l0-alone	60	300.024				2.33	5.79	300.0		0.1147	tenant-b alone
+l0-16	60	299.946				44.32	76.22	300.0	2783.3	0.8884	ops flooder (other_ops), 16 threads, unpaced
+l0-64	60	300.054	0.0011			24.82	177.02	299.9	3172.8	0.8724	ops flooder (other_ops), 64 threads, unpaced
+l0-128	60	300.278	0.0			8.65	238.34	299.8	3826.7	0.9848	ops flooder (other_ops), 128 threads, unpaced
+l0-256	60	242.5394	0.0			35.87	508.16	242.3	4082.5	0.9123	ops flooder (other_ops), 256 threads, unpaced

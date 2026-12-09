@@ -1,0 +1,4 @@
+run	secs	b_accepted_per_s	b_429_share	a_accepted_per_s	a_429_share	b_read_p99_ms	b_update_p99_ms	b_ops	other_ops	coord_cores	note
+l2-quota	600	299.992	0.0032	99.9222	0.5563	24.98	70.14	300.0	100.0	0.1674	ClientThrottled firing at 590 s: tenant-a 1.0, other keys 0
+l2-noquota	300	299.8438	0.0113	1713.0532	0.0	61.7	272.64	300.0	1758.2	0.5913	tenant-a without a quota
+l2-alone	300	300.0003	0.0	0.0	nan	4.66	15.23	300.0		0.1226	tenant-b alone

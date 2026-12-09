@@ -151,6 +151,198 @@ inverse of the total calls per second, not the time one call takes.
 
   At the coordinator's request rates neither matters. If L6's profile shows `quota.*`
   above 1% of the CPU, replacing the read-locked map with `sync.Map` is the change to try.
-- **Estimate, to be checked in L6, part 2:** even at 3× this cost on the t3.medium, the
-  limiter adds about 0.2 µs to the ≈ 600 µs a request costs, ≈ 0.03%. Workload B with and
-  without the limiter, and the pprof share of `quota.*`, measure it in place (task 7.6).
+- **Estimate, checked in L6, part 2:** even at 3× this cost on the t3.medium, the limiter
+  adds about 0.2 µs to the ≈ 600 µs a request costs, ≈ 0.03%. In place, on a one-CPU
+  coordinator, the profile put `quota.*` at 0.28%, ten times the estimate but still far below
+  1% (part 2, below).
+
+## Local runs (tasks 7.1–7.4)
+
+**Setup.** The local cluster runs this branch at `9aba7ee` (Docker Desktop on the same Mac:
+a coordinator, not CPU-limited, and three replica sets of three replicas).
+`scripts/throttle-bench.sh` drives `kvbench` (go-ycsb). Rates and 429 shares come from
+Prometheus (`kv_requests_total` by principal and code) over each run, latencies from
+`kvbench`. Raw output, with the key lines removed, is in `docs/bonus1/evidence/local/`
+(one folder per run, named below).
+
+- **tenant-b**, the tenant that should not notice its neighbour: quota 400/s, burst 100.
+  It runs 16 threads at a go-ycsb `target` of 300 ops/s, `kv.ratelimit=off`, on
+  workload A (50% reads, 50% updates, zipfian keys, 1 KB items).
+- **The flooder** is `kvbench` with no target and no pacing: on the `ops` key (no quota)
+  in L0, on `tenant-a` (100/s, burst 50) in L2.
+
+**The Mac's disk filled during these runs.** Docker Desktop, Go's build cache filled by
+several sessions, and a pending macOS update left 123 MB free at worst. Docker's disk then
+stalled: all shard leaders' write p99 went from about 10 ms to 0.2–1 s at once. Runs hit by
+that are not used. The script now stops a run under 2 GB free, or when a leader's write p99
+passes 0.15 s, and the stalled runs were repeated. To save disk, L3 and L3b read only
+(workload C): a 429 costs the same for a read, and the replicas' logs, which are never
+compacted, stopped growing. The disk guard stopped the script at the start of L4 and again
+during L6. The first stop left two `kvbench` processes running on tenant-b's key (a bug in
+the script, fixed since), and they distorted L4 and L6: see those sections.
+
+### L0: calibration (`l0/`)
+
+tenant-b at 300 ops/s, alone and next to an unpaced flooder on the `ops` key, 60 s each.
+These runs started while the disk was filling and are noisy.
+
+| Flooder threads | Flooder ops/s | tenant-b ops/s | tenant-b read p99 | tenant-b update p99 |
+| ---: | ---: | ---: | ---: | ---: |
+| none | — | 300.0 | 2.3 ms | 5.8 ms |
+| 16 | 2,783 | 300.0 | 44.3 ms | 76.2 ms |
+| 64 | 3,173 | 299.9 | 24.8 ms | 177.0 ms |
+| 128 | 3,827 | 299.8 | 8.7 ms | 238.3 ms |
+| 256 | 4,083 | 242.3 | 35.9 ms | 508.2 ms |
+
+Sixteen threads already make tenant-b's update p99 thirteen times worse, so L2 uses 16.
+
+### L2: the noisy neighbour (`l2-quota-rerun/`, `l2-rerun/`, `l2-check/`)
+
+The 16-thread flooder on `tenant-a` next to tenant-b, workload A:
+
+| Run | tenant-a accepted | tenant-a's requests refused | tenant-b read / update p99 | tenant-b's requests refused |
+| --- | ---: | ---: | ---: | ---: |
+| tenant-b alone, 5 min | — | — | 4.7 / 15.2 ms | 0 |
+| tenant-a without a quota, 5 min | 1,713/s | 0 | 61.7 / 272.6 ms | 1.1% |
+| tenant-a at 100/s, burst 50, 10 min | **99.6/s** | 56% | 25.1 / 44.2 ms | 0.5% |
+| the same, tenant-b's own quota raised to 4,000/s, 3 min | 100.0/s | 56% | **6.0 / 17.5 ms** | 0 |
+
+Against the pass column:
+
+- **tenant-a is held to its quota.** 99.6/s against a bound of 100 + 50 / 600 = 100.08/s,
+  where the same flooder gets 1,713/s without a quota. Its client got 76,024 429s, retried
+  70,881 times, and gave up on 5,143 requests after 3 retries.
+- **`ClientThrottled` fired for tenant-a only,** from about 5m30s (its 5 minutes of `for`,
+  after the 5-minute share passed 10%), in both 10-minute runs. No other key fired it.
+- **Without the quota, tenant-b's p99 is 13–18 times worse than alone.** "Visibly worse" holds.
+- **With the quota, tenant-b's p99 is 3–5 times worse than alone, and 0.5% of its requests
+  are refused.** That fails "within 20%, no 429" at first sight. The coordinator's logs show
+  why. At the coordinator, tenant-b's median read took 0.29 ms but its p99 24.5 ms: the 25 ms
+  that a request waits for a token of **tenant-b's own bucket**. go-ycsb's `target` sends each
+  thread's operations at fixed times and, after any hiccup, sends the late ones at once.
+  Those bursts empty tenant-b's burst of 100, so its own requests wait, and sometimes are
+  refused. The check run proves it. With the same neighbour but tenant-b's own quota far
+  above its load, tenant-b's p99 is 6.0 / 17.5 ms against 4.7 / 15.2 ms alone (+28% and +15%),
+  with no 429. So **the neighbour held to its quota costs tenant-b little**. What costs
+  tenant-b is its own quota, which is only a third above its average rate, together with a
+  client that sends in bursts.
+- The first two L2 attempts (`l2-l5/`, and the run with the quota in `l2-rerun/`) are not
+  used: the leaders stalled in them. In the second, the leaders' write p99 was 6–12 ms for
+  7 minutes, then 0.2–0.24 s on every shard at once, at an unchanged 400 requests/s.
+
+### L5: a quota raised without a restart (`l2-l5/l5-series.tsv`)
+
+The same flooder; tenant-a's rate changed from 100 to 200 in `secrets/api-keys.json`, in
+place, 60 s into the run:
+
+| Seconds into the run | tenant-a accepted (10 s rate) | `kv_quota_rate` |
+| ---: | ---: | ---: |
+| 10–65 | 99.96–100.04/s | 100 |
+| 70 | 175.8/s (the window straddles the change) | 200 |
+| 75–175 | 199.2–200.8/s | 200 |
+
+The new rate took effect within one 5-second scrape of the file changing, inside the spec's
+10 s. The coordinator didn't restart (restart count 0), and no request got a 5xx. tenant-b's
+14 failed requests were the ones in flight when `kvbench` stopped.
+
+### L3: four processes on tenant-b, demand twice the quota (`l3/`)
+
+Four `kvbench` processes on `tenant-b` (400/s), 16 threads and `target=200` each (800/s
+asked for), 3 minutes per mode, reads only:
+
+| Mode | Accepted (all four) | Per process | Requests refused | Retries, failures after 3 retries |
+| --- | ---: | --- | ---: | --- |
+| `off` | 400.0/s | 100, 100, 99, 101 | 74% | 178,000 retries, 29,300 failures |
+| static `100` | 400.0/s | 100 each | **0** | none |
+| static `200` (N mistaken as 2) | 400.0/s | 46, 38, 199, 118 | 50% | 61,600 retries, 10,400 failures |
+| `auto`, 16 threads | 360.0/s | 90 each | **1.2%** over the run, 0 after its first 10 s | 691 retries, 85 failures |
+| `auto`, 96 threads | 359.9/s | 90 each | **1.4%** over the run, 0 after its first 10 s | 829 retries, 96 failures |
+
+- **The key never gets more than its quota,** whatever the clients do (400.0/s in every
+  mode).
+- **Without coordination the cost is in refusals.** `off` and a wrong static rate are
+  refused 50–74% of the time, and their shares are unequal (static `200`: 38 to 199/s).
+  A correct static rate (`100`) has no refusals but needs N known in advance.
+- **`auto` finds N = 4 by itself.** Each process paces at 0.9 × 400 / 4 = 90/s with a burst
+  of 9, so the key runs at 360/s. 96 threads per process change nothing: the process's
+  limiter, not its thread count, sets the rate.
+- **`auto` misses the spec's "< 1%" by a little, and only at the start.** All of `auto`'s
+  429s (776 with 16 threads, 925 with 96) came in its first 10 s, none after. The four processes start in the same
+  second, and each one's first answers report 1 instance. The coordinator recounts at most
+  once a second, so each paces at 360/s until it sees 4. "The first request alone" keeps one
+  process's threads from rushing, but not four processes starting together. Over a
+  3-minute run the start costs 1.2–1.4% of requests; over a longer run it would cost
+  proportionally less. Whether to change it (for example, start at a fraction of the quota
+  until the count is a second old) is a design decision, so it is left to the author.
+
+### L3b: uneven demand (`l3b/`)
+
+One process at `target=400` and three at 20, on `tenant-b`, 3 minutes per mode:
+
+| Mode | Accepted | Per process | Utilisation (accepted / 400) | Requests refused |
+| --- | ---: | --- | ---: | ---: |
+| `auto` | 150.0/s | 91.5, 20, 20, 20 | **37.5%** | 0 |
+| `off` | 400.0/s | 342, 19.6, 19.5, 19.6 | 100% | 34% |
+
+ADR-0047's accepted downside, measured: with equal shares, the process that wants 400 gets
+its quarter (about 90/s), and the 210/s that the small processes don't use is lost. Without
+coordination the key's whole quota is used, at the cost of a third of the requests being
+refused and retried. The small processes are refused too, although they ask for only 20/s.
+
+### L4: instances join and leave (`l4-l6/`)
+
+`auto` processes on tenant-b, reads only: two for 2 minutes, two more for 3 minutes, then
+back to two. **Not the planned 2 → 4 → 2.** Two `kvbench` processes left over from the
+earlier stopped attempt (same key, `auto`) ran through the whole run. So the coordinator
+saw 4 → 6 → 4 instances:
+
+| Seconds into the run | `kv_quota_client_instances` | tenant-b accepted (10 s rate) | 429s |
+| ---: | ---: | ---: | ---: |
+| 0–120 | 4 | 358.9–360.1/s | 0 |
+| 135 (two joined at 120) | 6 | 344.5/s | 0 |
+| 150–300 | 6 | 360.0–360.1/s | 0 |
+| 315 (two left at about 300) | 4 | 240.1/s | 0 |
+| 330–420 | 4 | 359.9–360.3/s | 0 |
+
+What it shows regardless of the extra two:
+
+- **The count follows joins and leaves within one 15-second sample.** A leave is visible
+  within the spec's 11 s, since a silent ID drops out after 10 s and the count is at most
+  1 s old.
+- **The key stays at 0.9 of its quota** (357.0/s over the run), with **no 429** at a join
+  or a leave.
+- **After a leave the rate dips for a few seconds.** That is the 240/s sample, while the
+  remaining processes still pace for 6 instances; then they speed up. The dip follows from
+  the design: the count is conservative on a leave and keeps silent IDs for 10 s.
+
+### L6, part 2: the limiter's cost on a coordinator with one CPU (`l4-l6/`)
+
+The coordinator recreated with `cpus: 1` and `GOMAXPROCS=1` (Bonus 3's override), so that
+it saturates first. Workload B (95% reads), 64 threads, unpaced, on the `ops` key: first
+with no quota, then with a quota of 100,000/s, so every request takes the limiter's path. A
+30-second CPU profile was taken during the second run.
+
+- **The limiter is 0.28% of the coordinator's CPU** (`quota.(*Limiter).Allow`, cumulative).
+  The whole quota step (`admit`: the limiter, the three headers and the paced-requests
+  counter) is **1.02%**. For comparison, checking the key is 0.63% (`auth.Hash` and the
+  lookup). That is below the 1% that design.md sets for trying `sync.Map` instead of the
+  read-locked map, so that change is not needed. It is about ten times part 1's estimate
+  of 0.03%, for two reasons. First, a request here costs about 150 µs of CPU (one CPU at
+  about 6,800 ops/s), not the 600 µs the estimate took from M5. Second, `Allow` took about
+  0.4 µs of it, about six times the micro-benchmark's 70 ns: in a busy process its map and
+  locks are no longer in the CPU's cache.
+- **The throughput comparison is not usable:** 6,817 ops/s without the quota against
+  5,433 with it. The two leftover tenant-b processes also ran during both runs. The second
+  run lasted 45 s instead of 120 s, was profiled for 30 of them, and its coordinator used
+  0.75 of its CPU against 1.00 in the first. So the 20% difference is not the limiter's: at
+  0.28% of the CPU it could cost at most about 0.3% of the throughput.
+- **Not run:** the 429 flood at rising rates (coordinator CPU per 1,000 429s/s, and the rate
+  at which tenant-b's p99 moves). The disk guard stopped the script first.
+
+### What is left of group 7
+
+- Clean reruns of L4 (the planned 2 → 4 → 2; task 7.4 stays open for it), and of L6's
+  throughput comparison and flood levels, need about 20
+  minutes of load and more free disk than the Mac had.
+- The dashboard screenshots asked for in 7.5 are not taken.
+- A2 in AWS, if the lab session has time, would measure L6 on the t3.medium coordinator.

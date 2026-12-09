@@ -1,0 +1,83 @@
+Using request distribution 'zipfian' a keyrange of [0 100000]
+***************** properties *****************
+"writeallfields"="true"
+"readproportion"="1"
+"recordcount"="100000"
+"operationcount"="100000000"
+"workload"="core"
+"insertorder"="hashed"
+"kv.url"="http://localhost:8080"
+"command"="run"
+"dotransactions"="true"
+"fieldcount"="10"
+"readallfields"="true"
+"table"="usertable"
+"scanproportion"="0"
+"threadcount"="16"
+"kv.ratelimit"="auto"
+"fieldlength"="100"
+"requestdistribution"="zipfian"
+"updateproportion"="0"
+"insertproportion"="0"
+"target"="200"
+**********************************************
+READ   - Takes(s): 10.0, Count: 913, OPS: 91.3, Avg(us): 170544, Min(us): 801, Max(us): 195199, 50th(us): 177791, 90th(us): 179199, 95th(us): 179839, 99th(us): 185855, 99.9th(us): 194943, 99.99th(us): 195199
+TOTAL  - Takes(s): 10.0, Count: 913, OPS: 91.3, Avg(us): 170544, Min(us): 801, Max(us): 195199, 50th(us): 177791, 90th(us): 179199, 95th(us): 179839, 99th(us): 185855, 99.9th(us): 194943, 99.99th(us): 195199
+READ   - Takes(s): 20.0, Count: 1813, OPS: 90.7, Avg(us): 174134, Min(us): 801, Max(us): 195199, 50th(us): 177919, 90th(us): 178943, 95th(us): 179455, 99th(us): 182783, 99.9th(us): 190975, 99.99th(us): 195199
+TOTAL  - Takes(s): 20.0, Count: 1813, OPS: 90.7, Avg(us): 174134, Min(us): 801, Max(us): 195199, 50th(us): 177919, 90th(us): 178943, 95th(us): 179455, 99th(us): 182783, 99.9th(us): 190975, 99.99th(us): 195199
+READ   - Takes(s): 30.0, Count: 2713, OPS: 90.4, Avg(us): 175341, Min(us): 801, Max(us): 195199, 50th(us): 177791, 90th(us): 178815, 95th(us): 179199, 99th(us): 181759, 99.9th(us): 190207, 99.99th(us): 195199
+TOTAL  - Takes(s): 30.0, Count: 2713, OPS: 90.4, Avg(us): 175341, Min(us): 801, Max(us): 195199, 50th(us): 177791, 90th(us): 178815, 95th(us): 179199, 99th(us): 181759, 99.9th(us): 190207, 99.99th(us): 195199
+READ   - Takes(s): 40.0, Count: 3613, OPS: 90.3, Avg(us): 175946, Min(us): 801, Max(us): 195199, 50th(us): 177791, 90th(us): 178815, 95th(us): 179071, 99th(us): 180863, 99.9th(us): 189951, 99.99th(us): 195199
+TOTAL  - Takes(s): 40.0, Count: 3613, OPS: 90.3, Avg(us): 175946, Min(us): 801, Max(us): 195199, 50th(us): 177791, 90th(us): 178815, 95th(us): 179071, 99th(us): 180863, 99.9th(us): 189951, 99.99th(us): 195199
+READ   - Takes(s): 50.0, Count: 4513, OPS: 90.3, Avg(us): 176311, Min(us): 801, Max(us): 195199, 50th(us): 177791, 90th(us): 178815, 95th(us): 179071, 99th(us): 180479, 99.9th(us): 188543, 99.99th(us): 195199
+TOTAL  - Takes(s): 50.0, Count: 4513, OPS: 90.3, Avg(us): 176311, Min(us): 801, Max(us): 195199, 50th(us): 177791, 90th(us): 178815, 95th(us): 179071, 99th(us): 180479, 99.9th(us): 188543, 99.99th(us): 195199
+READ   - Takes(s): 60.0, Count: 5413, OPS: 90.2, Avg(us): 176553, Min(us): 801, Max(us): 195199, 50th(us): 177791, 90th(us): 178687, 95th(us): 179071, 99th(us): 180351, 99.9th(us): 188543, 99.99th(us): 194943
+TOTAL  - Takes(s): 60.0, Count: 5413, OPS: 90.2, Avg(us): 176553, Min(us): 801, Max(us): 195199, 50th(us): 177791, 90th(us): 178687, 95th(us): 179071, 99th(us): 180351, 99.9th(us): 188543, 99.99th(us): 194943
+READ   - Takes(s): 70.0, Count: 6313, OPS: 90.2, Avg(us): 176726, Min(us): 801, Max(us): 214015, 50th(us): 177791, 90th(us): 178687, 95th(us): 179071, 99th(us): 180479, 99.9th(us): 190207, 99.99th(us): 212479
+TOTAL  - Takes(s): 70.0, Count: 6313, OPS: 90.2, Avg(us): 176726, Min(us): 801, Max(us): 214015, 50th(us): 177791, 90th(us): 178687, 95th(us): 179071, 99th(us): 180479, 99.9th(us): 190207, 99.99th(us): 212479
+READ   - Takes(s): 80.0, Count: 7213, OPS: 90.2, Avg(us): 176857, Min(us): 801, Max(us): 225023, 50th(us): 177791, 90th(us): 178687, 95th(us): 179071, 99th(us): 181119, 99.9th(us): 201471, 99.99th(us): 219903
+TOTAL  - Takes(s): 80.0, Count: 7213, OPS: 90.2, Avg(us): 176857, Min(us): 801, Max(us): 225023, 50th(us): 177791, 90th(us): 178687, 95th(us): 179071, 99th(us): 181119, 99.9th(us): 201471, 99.99th(us): 219903
+READ   - Takes(s): 90.0, Count: 8113, OPS: 90.1, Avg(us): 176959, Min(us): 801, Max(us): 225023, 50th(us): 177791, 90th(us): 178687, 95th(us): 179071, 99th(us): 180863, 99.9th(us): 198783, 99.99th(us): 219903
+TOTAL  - Takes(s): 90.0, Count: 8113, OPS: 90.1, Avg(us): 176959, Min(us): 801, Max(us): 225023, 50th(us): 177791, 90th(us): 178687, 95th(us): 179071, 99th(us): 180863, 99.9th(us): 198783, 99.99th(us): 219903
+READ   - Takes(s): 100.0, Count: 9013, OPS: 90.1, Avg(us): 177040, Min(us): 801, Max(us): 225023, 50th(us): 177791, 90th(us): 178687, 95th(us): 179071, 99th(us): 180863, 99.9th(us): 197375, 99.99th(us): 219903
+TOTAL  - Takes(s): 100.0, Count: 9013, OPS: 90.1, Avg(us): 177040, Min(us): 801, Max(us): 225023, 50th(us): 177791, 90th(us): 178687, 95th(us): 179071, 99th(us): 180863, 99.9th(us): 197375, 99.99th(us): 219903
+READ   - Takes(s): 110.0, Count: 9913, OPS: 90.1, Avg(us): 177106, Min(us): 801, Max(us): 225023, 50th(us): 177791, 90th(us): 178687, 95th(us): 179071, 99th(us): 180991, 99.9th(us): 197375, 99.99th(us): 219903
+TOTAL  - Takes(s): 110.0, Count: 9913, OPS: 90.1, Avg(us): 177106, Min(us): 801, Max(us): 225023, 50th(us): 177791, 90th(us): 178687, 95th(us): 179071, 99th(us): 180991, 99.9th(us): 197375, 99.99th(us): 219903
+READ   - Takes(s): 120.0, Count: 10813, OPS: 90.1, Avg(us): 177162, Min(us): 801, Max(us): 225023, 50th(us): 177791, 90th(us): 178687, 95th(us): 179071, 99th(us): 180735, 99.9th(us): 196351, 99.99th(us): 219903
+TOTAL  - Takes(s): 120.0, Count: 10813, OPS: 90.1, Avg(us): 177162, Min(us): 801, Max(us): 225023, 50th(us): 177791, 90th(us): 178687, 95th(us): 179071, 99th(us): 180735, 99.9th(us): 196351, 99.99th(us): 219903
+READ   - Takes(s): 130.0, Count: 11424, OPS: 87.9, Avg(us): 181633, Min(us): 801, Max(us): 391423, 50th(us): 177919, 90th(us): 179071, 95th(us): 194943, 99th(us): 267519, 99.9th(us): 326655, 99.99th(us): 369151
+TOTAL  - Takes(s): 130.0, Count: 11424, OPS: 87.9, Avg(us): 181633, Min(us): 801, Max(us): 391423, 50th(us): 177919, 90th(us): 179071, 95th(us): 194943, 99th(us): 267519, 99.9th(us): 326655, 99.99th(us): 369151
+READ   - Takes(s): 140.0, Count: 12024, OPS: 85.9, Avg(us): 185875, Min(us): 801, Max(us): 509183, 50th(us): 177919, 90th(us): 184191, 95th(us): 266751, 99th(us): 268031, 99.9th(us): 358655, 99.99th(us): 492543
+TOTAL  - Takes(s): 140.0, Count: 12024, OPS: 85.9, Avg(us): 185875, Min(us): 801, Max(us): 509183, 50th(us): 177919, 90th(us): 184191, 95th(us): 266751, 99th(us): 268031, 99.9th(us): 358655, 99.99th(us): 492543
+READ   - Takes(s): 150.0, Count: 12624, OPS: 84.2, Avg(us): 189714, Min(us): 801, Max(us): 509183, 50th(us): 177919, 90th(us): 266495, 95th(us): 267007, 99th(us): 268031, 99.9th(us): 349951, 99.99th(us): 492543
+TOTAL  - Takes(s): 150.0, Count: 12624, OPS: 84.2, Avg(us): 189714, Min(us): 801, Max(us): 509183, 50th(us): 177919, 90th(us): 266495, 95th(us): 267007, 99th(us): 268031, 99.9th(us): 349951, 99.99th(us): 492543
+READ   - Takes(s): 160.0, Count: 13224, OPS: 82.7, Avg(us): 193206, Min(us): 801, Max(us): 509183, 50th(us): 178047, 90th(us): 266751, 95th(us): 267263, 99th(us): 268287, 99.9th(us): 349951, 99.99th(us): 492543
+TOTAL  - Takes(s): 160.0, Count: 13224, OPS: 82.7, Avg(us): 193206, Min(us): 801, Max(us): 509183, 50th(us): 178047, 90th(us): 266751, 95th(us): 267263, 99th(us): 268287, 99.9th(us): 349951, 99.99th(us): 492543
+READ   - Takes(s): 170.0, Count: 13824, OPS: 81.3, Avg(us): 196394, Min(us): 801, Max(us): 509183, 50th(us): 178047, 90th(us): 266751, 95th(us): 267263, 99th(us): 268287, 99.9th(us): 349439, 99.99th(us): 492543
+TOTAL  - Takes(s): 170.0, Count: 13824, OPS: 81.3, Avg(us): 196394, Min(us): 801, Max(us): 509183, 50th(us): 178047, 90th(us): 266751, 95th(us): 267263, 99th(us): 268287, 99.9th(us): 349439, 99.99th(us): 492543
+READ   - Takes(s): 180.0, Count: 14424, OPS: 80.1, Avg(us): 199317, Min(us): 801, Max(us): 509183, 50th(us): 178175, 90th(us): 267007, 95th(us): 267519, 99th(us): 268543, 99.9th(us): 349439, 99.99th(us): 492543
+TOTAL  - Takes(s): 180.0, Count: 14424, OPS: 80.1, Avg(us): 199317, Min(us): 801, Max(us): 509183, 50th(us): 178175, 90th(us): 267007, 95th(us): 267519, 99th(us): 268543, 99.9th(us): 349439, 99.99th(us): 492543
+READ   - Takes(s): 190.0, Count: 15024, OPS: 79.1, Avg(us): 202006, Min(us): 801, Max(us): 509183, 50th(us): 178175, 90th(us): 267007, 95th(us): 267519, 99th(us): 268543, 99.9th(us): 348415, 99.99th(us): 461567
+TOTAL  - Takes(s): 190.0, Count: 15024, OPS: 79.1, Avg(us): 202006, Min(us): 801, Max(us): 509183, 50th(us): 178175, 90th(us): 267007, 95th(us): 267519, 99th(us): 268543, 99.9th(us): 348415, 99.99th(us): 461567
+READ   - Takes(s): 200.0, Count: 15624, OPS: 78.1, Avg(us): 204489, Min(us): 801, Max(us): 509183, 50th(us): 178175, 90th(us): 267007, 95th(us): 267519, 99th(us): 268543, 99.9th(us): 344063, 99.99th(us): 461567
+TOTAL  - Takes(s): 200.0, Count: 15624, OPS: 78.1, Avg(us): 204489, Min(us): 801, Max(us): 509183, 50th(us): 178175, 90th(us): 267007, 95th(us): 267519, 99th(us): 268543, 99.9th(us): 344063, 99.99th(us): 461567
+READ   - Takes(s): 210.0, Count: 16224, OPS: 77.3, Avg(us): 206792, Min(us): 801, Max(us): 509183, 50th(us): 178303, 90th(us): 267263, 95th(us): 267519, 99th(us): 268799, 99.9th(us): 344063, 99.99th(us): 461567
+TOTAL  - Takes(s): 210.0, Count: 16224, OPS: 77.3, Avg(us): 206792, Min(us): 801, Max(us): 509183, 50th(us): 178303, 90th(us): 267263, 95th(us): 267519, 99th(us): 268799, 99.9th(us): 344063, 99.99th(us): 461567
+READ   - Takes(s): 220.0, Count: 16824, OPS: 76.5, Avg(us): 208923, Min(us): 801, Max(us): 509183, 50th(us): 178303, 90th(us): 267263, 95th(us): 267519, 99th(us): 268799, 99.9th(us): 342527, 99.99th(us): 461567
+TOTAL  - Takes(s): 220.0, Count: 16824, OPS: 76.5, Avg(us): 208923, Min(us): 801, Max(us): 509183, 50th(us): 178303, 90th(us): 267263, 95th(us): 267519, 99th(us): 268799, 99.9th(us): 342527, 99.99th(us): 461567
+READ   - Takes(s): 230.0, Count: 17424, OPS: 75.8, Avg(us): 210911, Min(us): 801, Max(us): 509183, 50th(us): 178431, 90th(us): 267263, 95th(us): 267519, 99th(us): 268799, 99.9th(us): 342527, 99.99th(us): 461567
+TOTAL  - Takes(s): 230.0, Count: 17424, OPS: 75.8, Avg(us): 210911, Min(us): 801, Max(us): 509183, 50th(us): 178431, 90th(us): 267263, 95th(us): 267519, 99th(us): 268799, 99.9th(us): 342527, 99.99th(us): 461567
+READ   - Takes(s): 240.0, Count: 18024, OPS: 75.1, Avg(us): 212767, Min(us): 801, Max(us): 509183, 50th(us): 178431, 90th(us): 267263, 95th(us): 267775, 99th(us): 268799, 99.9th(us): 341759, 99.99th(us): 461567
+TOTAL  - Takes(s): 240.0, Count: 18024, OPS: 75.1, Avg(us): 212767, Min(us): 801, Max(us): 509183, 50th(us): 178431, 90th(us): 267263, 95th(us): 267775, 99th(us): 268799, 99.9th(us): 341759, 99.99th(us): 461567
+READ   - Takes(s): 250.0, Count: 18624, OPS: 74.5, Avg(us): 214504, Min(us): 801, Max(us): 509183, 50th(us): 178559, 90th(us): 267263, 95th(us): 267775, 99th(us): 268799, 99.9th(us): 338943, 99.99th(us): 461567
+TOTAL  - Takes(s): 250.0, Count: 18624, OPS: 74.5, Avg(us): 214504, Min(us): 801, Max(us): 509183, 50th(us): 178559, 90th(us): 267263, 95th(us): 267775, 99th(us): 268799, 99.9th(us): 338943, 99.99th(us): 461567
+READ   - Takes(s): 260.0, Count: 19224, OPS: 73.9, Avg(us): 216131, Min(us): 801, Max(us): 509183, 50th(us): 178687, 90th(us): 267263, 95th(us): 267775, 99th(us): 268799, 99.9th(us): 338943, 99.99th(us): 461567
+TOTAL  - Takes(s): 260.0, Count: 19224, OPS: 73.9, Avg(us): 216131, Min(us): 801, Max(us): 509183, 50th(us): 178687, 90th(us): 267263, 95th(us): 267775, 99th(us): 268799, 99.9th(us): 338943, 99.99th(us): 461567
+READ   - Takes(s): 270.0, Count: 19824, OPS: 73.4, Avg(us): 217661, Min(us): 801, Max(us): 509183, 50th(us): 178815, 90th(us): 267263, 95th(us): 267775, 99th(us): 268799, 99.9th(us): 335871, 99.99th(us): 461567
+TOTAL  - Takes(s): 270.0, Count: 19824, OPS: 73.4, Avg(us): 217661, Min(us): 801, Max(us): 509183, 50th(us): 178815, 90th(us): 267263, 95th(us): 267775, 99th(us): 268799, 99.9th(us): 335871, 99.99th(us): 461567
+READ   - Takes(s): 280.0, Count: 20424, OPS: 72.9, Avg(us): 219100, Min(us): 801, Max(us): 509183, 50th(us): 178943, 90th(us): 267263, 95th(us): 267775, 99th(us): 268799, 99.9th(us): 335871, 99.99th(us): 461567
+TOTAL  - Takes(s): 280.0, Count: 20424, OPS: 72.9, Avg(us): 219100, Min(us): 801, Max(us): 509183, 50th(us): 178943, 90th(us): 267263, 95th(us): 267775, 99th(us): 268799, 99.9th(us): 335871, 99.99th(us): 461567
+READ   - Takes(s): 290.0, Count: 21024, OPS: 72.5, Avg(us): 220457, Min(us): 801, Max(us): 509183, 50th(us): 179199, 90th(us): 267519, 95th(us): 267775, 99th(us): 268799, 99.9th(us): 333311, 99.99th(us): 461567
+TOTAL  - Takes(s): 290.0, Count: 21024, OPS: 72.5, Avg(us): 220457, Min(us): 801, Max(us): 509183, 50th(us): 179199, 90th(us): 267519, 95th(us): 267775, 99th(us): 268799, 99.9th(us): 333311, 99.99th(us): 461567
+READ   - Takes(s): 300.0, Count: 21624, OPS: 72.1, Avg(us): 221739, Min(us): 801, Max(us): 509183, 50th(us): 183039, 90th(us): 267519, 95th(us): 267775, 99th(us): 268799, 99.9th(us): 327167, 99.99th(us): 461567
+TOTAL  - Takes(s): 300.0, Count: 21624, OPS: 72.1, Avg(us): 221739, Min(us): 801, Max(us): 509183, 50th(us): 183039, 90th(us): 267519, 95th(us): 267775, 99th(us): 268799, 99.9th(us): 327167, 99.99th(us): 461567
