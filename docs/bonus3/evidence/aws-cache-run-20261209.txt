@@ -1,0 +1,70 @@
+Bonus 3, task 7.1: the read cache in AWS — lab session of 2026-12-09 (times UTC)
+The author ran every command herself in her terminal, from the command list Claude Code
+(Opus 5.5) gave in chat; Claude Code made only read-only calls (sts, describe-stacks,
+describe-change-set, describe-instances, list-stacks). The author refreshed the lab
+credentials (sts: assumed-role/voclabs). Account ID masked as <ACCOUNT_ID>.
+Plan: ADR-0053 (CacheMB template parameter); one run of workload B with the cache off,
+then with CacheMB=64, nothing else changed.
+
+== Release and deploy
+make release: 0f988ec93d65 (main after PR #10) uploaded to
+  s3://velmakina-kv-artifacts-<ACCOUNT_ID>/releases/0f988ec93d65/.
+make up-app BENCH=true (CacheMB 0): change set created 15:50:23, 16 resources added,
+  executed after the author's "yes"; CREATE_COMPLETE before the first run.
+  Parameters: AppVersion 0f988ec93d65, ExpectedShards 2, W 2, Coordinator t3.medium,
+  nodes t3.small (CPU credits unlimited), BenchmarkClient true, Monitoring false.
+  (A second `make up-app` typed while the stack was still being created failed at once
+  with ChangeSetNotFound and changed nothing.)
+  NOTE: Monitoring false means no monitor instance and no Grafana Alloy on the
+  coordinator: the log shipping that ADR-0051's AWS prediction counted on was absent.
+  The command list Claude Code gave omitted MONITORING=true; see benchmark.md.
+
+== Run 1: cache off — make bench-aws RUNS=1 WORKLOADS=b LABEL=cache-off
+SSM command started 15:59:23; result bench-results/0f988ec93d65/20261209T160603Z-cache-off.txt
+== load (15:59:26)
+load finished, takes 2m9.462s
+INSERT - Takes(s): 129.4, Count: 100000, OPS: 772.5, Avg(us): 20608, Min(us): 5592, Max(us): 115199, 50th(us): 19983, 90th(us): 31967, 95th(us): 34943, 99th(us): 41567, 99.9th(us): 63839, 99.99th(us): 91967
+TOTAL  - Takes(s): 129.4, Count: 100000, OPS: 772.5, Avg(us): 20608, Min(us): 5592, Max(us): 115199, 50th(us): 19983, 90th(us): 31967, 95th(us): 34943, 99th(us): 41567, 99.9th(us): 63839, 99.99th(us): 91967
+failed requests logged: 0
+== workload b, run 1 (16:01:36)
+run finished, takes 4m12.677s
+READ   - Takes(s): 252.7, Count: 950083, OPS: 3760.1, Avg(us): 3776, Min(us): 1009, Max(us): 230655, 50th(us): 3379, 90th(us): 5819, 95th(us): 6779, 99th(us): 10311, 99.9th(us): 22511, 99.99th(us): 49503
+READ_ERROR - Takes(s): 251.4, Count: 11, OPS: 0.0, Avg(us): 3725, Min(us): 1523, Max(us): 8223, 50th(us): 2681, 90th(us): 5083, 95th(us): 5083, 99th(us): 8223, 99.9th(us): 8223, 99.99th(us): 8223
+TOTAL  - Takes(s): 252.7, Count: 999989, OPS: 3957.6, Avg(us): 4030, Min(us): 1009, Max(us): 230655, 50th(us): 3477, 90th(us): 6603, 95th(us): 8091, 99th(us): 11927, 99.9th(us): 22799, 99.99th(us): 48607
+UPDATE - Takes(s): 252.7, Count: 49906, OPS: 197.5, Avg(us): 8850, Min(us): 5368, Max(us): 53151, 50th(us): 8383, 90th(us): 11447, 95th(us): 12735, 99th(us): 16263, 99.9th(us): 25663, 99.99th(us): 45151
+failed requests logged: 10
+== done (16:05:48)
+
+== Switch: make up-app BENCH=true CACHE_MB=64
+Change set velmakina-kv-app-20261209-170838 (Modify, replacement "Conditional"):
+  Coordinator     UserData   <- parameter CacheMB (0 -> 64)
+  NodeA/B/C       UserData   <- Coordinator.PrivateIp (re-evaluated; unchanged in the end)
+  ShardSet3A/B/C, ShardSetTemplate <- Coordinator.PrivateIp
+  All other parameters as in the first deploy. Executed after the author's "yes".
+Stack update 16:19:37 -> UPDATE_COMPLETE, CacheMB 64.
+Coordinator restarted (stop/start) at 16:20:07, same private IP 10.20.2.227;
+NodeA's launch time still 15:56:45, so the nodes were not touched.
+
+== Run 2: cache on (64 MB) — make bench-aws RUNS=1 WORKLOADS=b LABEL=cache-on
+SSM command started 16:25:00; result bench-results/0f988ec93d65/20261209T163009Z-cache-on.txt
+== load (16:25:05)
+load finished, takes 2m8.149s
+INSERT - Takes(s): 128.1, Count: 100000, OPS: 780.5, Avg(us): 20391, Min(us): 5104, Max(us): 71807, 50th(us): 19935, 90th(us): 31487, 95th(us): 34399, 99th(us): 39935, 99.9th(us): 47807, 99.99th(us): 65535
+TOTAL  - Takes(s): 128.1, Count: 100000, OPS: 780.5, Avg(us): 20391, Min(us): 5104, Max(us): 71807, 50th(us): 19935, 90th(us): 31487, 95th(us): 34399, 99th(us): 39935, 99.9th(us): 47807, 99.99th(us): 65535
+failed requests logged: 0
+== workload b, run 1 (16:27:13)
+run finished, takes 2m54.59s
+READ   - Takes(s): 174.6, Count: 949908, OPS: 5440.9, Avg(us): 2427, Min(us): 458, Max(us): 215039, 50th(us): 1788, 90th(us): 4715, 95th(us): 5939, 99th(us): 10975, 99.9th(us): 22671, 99.99th(us): 44831
+READ_ERROR - Takes(s): 158.8, Count: 8, OPS: 0.1, Avg(us): 2828, Min(us): 687, Max(us): 4839, 50th(us): 3029, 90th(us): 4791, 95th(us): 4839, 99th(us): 4839, 99.9th(us): 4839, 99.99th(us): 4839
+TOTAL  - Takes(s): 174.6, Count: 999992, OPS: 5727.7, Avg(us): 2777, Min(us): 458, Max(us): 215039, 50th(us): 1910, 90th(us): 5839, 95th(us): 8223, 99th(us): 12999, 99.9th(us): 23631, 99.99th(us): 45503
+UPDATE - Takes(s): 174.6, Count: 50084, OPS: 286.9, Avg(us): 9417, Min(us): 5400, Max(us): 75775, 50th(us): 8743, 90th(us): 12775, 95th(us): 14607, 99th(us): 19215, 99.9th(us): 31839, 99.99th(us): 48351
+failed requests logged: 8
+== done (16:30:07)
+
+== Teardown
+The app stack was deleted with `make down-app` by another Claude Code session (the one
+that drafted ADR-0053), after the author approved it there: «Так, видаляй (Recommended)».
+That session reported the deletion at about 17:15 UTC; CloudFormation records the
+stack's DeletionTime as 17:31:16. The stack sat idle from the end of run 2 (16:30) until
+then. Checked afterwards (Claude Code, read-only): no velmakina-kv-app stack, 0 instances
+of it in any state; only velmakina-kv-network and velmakina-kv-artifacts remain.

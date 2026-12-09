@@ -39,6 +39,9 @@
   calls.
 - **CPU:** a hit saves about 40% of a read's CPU.
 - **Latency:** read p50 halves (8 → 4.5 ms).
+- **In AWS:** +45% for B (3,958 → 5,728 ops/s, read p50 3.4 → 1.8 ms). That was one run per
+  setting, and without the log shipping that the +13–15% prediction assumed, so that
+  prediction is still untested.
 - Detail in [`benchmark.md`](benchmark.md).
 
 **6. When does the cache hurt, or not help?**
