@@ -9,7 +9,7 @@
 
 - [x] 1.1 AI design review of this change and ADRs 0045–0047 from a fresh session with no project context; transcript and verdicts in `docs/bonus1/ai-review.md`; ADRs, design and specs revised per the verdicts the author confirms
 - [x] 1.2 Author reviews proposal, design, specs and ADRs 0045–0047 and sets them to `Accepted` in chat (done 2026-12-08, "Accept as drafted", before 1.1; what 1.1 changes goes in new ADRs); ADR-0025 and ADR-0030 get "Superseded in part by ADR-0046" lines (texts unchanged); ADR-0027's "throttling is Bonus 1" gets a pointer to ADR-0046
-- [ ] 1.3 Branch rebased on `main` once M5 (PR #7) is merged, or kept on `m5-production` until then
+- [x] 1.3 Branch rebased on `main` once M5 (PR #7) is merged, or kept on `m5-production` until then
 - [x] 1.4 `openspec validate bonus-throttling --strict` passes
 - [x] 1.5 Spec-only commit (no code); push the branch
 - [x] 1.6 ADR-0052 (the verdicts of 1.1) reviewed and set to `Accepted` by the author; ADRs 0045, 0046, 0047 and 0032 get "Superseded in part by ADR-0052" lines (texts unchanged); `docs/bonus1/ai-review.md`, ADR-0052 and the revised proposal, design, specs and tasks in a spec-only commit; push
