@@ -373,7 +373,7 @@ ops-key:         ## M5: add the ops agent's status-scoped key to secrets/ (if mi
 	  umask 077; v=$$(openssl rand -hex 32); printf '%s' "$$v" > secrets/ops-agent.key; \
 	  h=$$(printf '%s' "$$v" | openssl dgst -sha256 -r | cut -d' ' -f1); \
 	  jq --arg h "$$h" '. + [{"name":"ops-agent","sha256":$$h,"scopes":["status"]}]' secrets/api-keys.json > secrets/api-keys.json.new; \
-	  mv secrets/api-keys.json.new secrets/api-keys.json; chmod 644 secrets/api-keys.json; \
+	  cp secrets/api-keys.json.new secrets/api-keys.json && rm -f secrets/api-keys.json.new; chmod 644 secrets/api-keys.json; \
 	  echo "added key ops-agent (status scope); the local coordinator reloads it within 5 s"; }
 
 ops-image:
