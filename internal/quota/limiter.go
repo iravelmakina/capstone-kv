@@ -30,6 +30,7 @@ type Decision struct {
 	Wait      time.Duration // until a token is free; > 0 only when refused
 	Limit     Limit         // the quota applied, for the KV-Quota-* headers
 	Instances int           // client instances seen in the last 10 s, for KV-Quota-Instances
+	Paced     bool          // the request named its instance: a client that paces itself
 }
 
 // Limiter keeps one entry per limited key name: its bucket and the client instances seen
@@ -69,6 +70,7 @@ func (l *Limiter) Allow(name string, lim *Limit, instance string) Decision {
 		return Decision{OK: true}
 	}
 	id := instanceID(instance)
+	paced := id == instance // a valid KV-Client-Instance; "" and invalid values become "-"
 	for {
 		e := l.entry(name, *lim)
 		e.mu.Lock()
@@ -85,7 +87,7 @@ func (l *Limiter) Allow(name string, lim *Limit, instance string) Decision {
 		if !ok {
 			e.refused++
 		}
-		d := Decision{Limited: true, OK: ok, Delay: delay, Wait: wait, Limit: *lim, Instances: e.instances}
+		d := Decision{Limited: true, OK: ok, Delay: delay, Wait: wait, Limit: *lim, Instances: e.instances, Paced: paced}
 		e.mu.Unlock()
 		return d
 	}
@@ -114,6 +116,11 @@ func (e *entry) see(id string, now time.Time) {
 	if _, known := e.seen[id]; known || len(e.seen) < maxInstances {
 		e.seen[id] = now
 	}
+	e.recount(now)
+}
+
+// recount drops the IDs silent for 10 s and counts the rest, if the count is a second old.
+func (e *entry) recount(now time.Time) {
 	if !e.counted.IsZero() && now.Sub(e.counted) < recountEvery {
 		return
 	}
@@ -163,6 +170,22 @@ func (l *Limiter) TakeRefusals() map[string]int64 {
 			out[name] += e.refused
 			e.refused = 0
 		}
+		e.mu.Unlock()
+	}
+	return out
+}
+
+// Instances returns each limited name's client instances seen in the last 10 s, for the
+// kv_quota_client_instances gauge. It recounts a count a second old, so a client that
+// stopped drops out of the gauge even if its key sends nothing more.
+func (l *Limiter) Instances() map[string]int {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	out := make(map[string]int, len(l.entries))
+	for name, e := range l.entries {
+		e.mu.Lock()
+		e.recount(l.now())
+		out[name] = e.instances
 		e.mu.Unlock()
 	}
 	return out

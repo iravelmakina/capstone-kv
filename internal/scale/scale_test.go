@@ -109,16 +109,23 @@ func TestDecide(t *testing.T) {
 type world struct {
 	cluster   coordinator.ClusterState
 	alerts    []Alert
-	rate      float64
+	rate      float64 // requests routed to a shard
+	refused   float64 // requests answered before routing (401, 403, 429: shard="")
 	instances int
 	actions   []string
 	notified  []string
 }
 
 func (w *world) FiringAlerts(context.Context) ([]Alert, error) { return w.alerts, nil }
+
+// Scalar answers a request-rate query the way Prometheus would over the fake's two kinds of
+// series: with shard!="" only the routed ones, without it both.
 func (w *world) Scalar(_ context.Context, expr string) (float64, error) {
-	if expr == rateQuery {
+	switch {
+	case strings.Contains(expr, `kv_requests_total{shard!=""}`):
 		return w.rate, nil
+	case strings.Contains(expr, "kv_requests_total"):
+		return w.rate + w.refused, nil
 	}
 	return 0, nil
 }
@@ -373,5 +380,17 @@ func TestApprovedProposals(t *testing.T) {
 	e.Step(context.Background())
 	if pr.executed["p-4"] != "executed" || w.instances != 3 {
 		t.Fatalf("approved scale_up: %q, %d instances", pr.executed["p-4"], w.instances)
+	}
+}
+
+// Spec "Refusals don't block a scale-in" (Bonus 1): routed traffic is below the guard's
+// 450/s while a key is refused 5,000 times a second; the set still leaves.
+func TestRefusalsDontBlockScaleIn(t *testing.T) {
+	w := &world{cluster: threeSets(), rate: 300, refused: 5000, instances: 3,
+		alerts: []Alert{{Name: "ScaleInLatencyOk"}}}
+	e := &Executor{Metrics: w, Cluster: w, Capacity: w, Notifier: w, Now: func() time.Time { return t0 }}
+	d, err := e.Step(context.Background())
+	if err != nil || d.Action != StartLeave {
+		t.Fatalf("%+v %v, want %s", d, err, StartLeave)
 	}
 }

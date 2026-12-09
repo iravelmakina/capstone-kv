@@ -2,6 +2,7 @@ package coordinator
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"github.com/iravelmakina/capstone-kv/internal/cache"
 	"github.com/iravelmakina/capstone-kv/internal/httpx"
 	"github.com/iravelmakina/capstone-kv/internal/metrics"
+	"github.com/iravelmakina/capstone-kv/internal/quota"
 )
 
 // reqInfo is what the handlers learn about a request while serving it, read back by
@@ -27,6 +29,7 @@ type reqInfo struct {
 	keyHash   string   // a hash of the storage key, never the key itself
 	replicas  []string // reads: "1a=2.1ms" per replica asked
 	cache     string   // reads: hit, miss or bypass (Bonus 3, ADR-0049)
+	throttled bool     // answered 429 by the key's quota: no log line of its own (ADR-0046)
 }
 
 type infoKey struct{}
@@ -51,6 +54,9 @@ type coordMetrics struct {
 	cacheRequests *metrics.CounterVec // kv_cache_requests_total{result}
 	cacheSkipped  *metrics.CounterVec // kv_cache_fills_skipped_total{reason}
 	cacheEvicted  *metrics.CounterVec // kv_cache_evictions_total{reason}
+
+	// Quotas (Bonus 1, ADR-0052 decision 6): requests that named their client instance.
+	paced *metrics.CounterVec // kv_quota_paced_requests_total{principal,refused}
 }
 
 func newCoordMetrics(m *Membership) *coordMetrics {
@@ -69,6 +75,9 @@ func newCoordMetrics(m *Membership) *coordMetrics {
 			"Read answers not stored in the cache, by reason (ADR-0050, ADR-0051).", "reason"),
 		cacheEvicted: reg.Counter("kv_cache_evictions_total",
 			"Cached answers removed by size, TTL or an owner/epoch change.", "reason"),
+		paced: reg.Counter("kv_quota_paced_requests_total",
+			"Requests of limited keys that carried KV-Client-Instance (clients that pace themselves), by key name and whether refused.",
+			"principal", "refused"),
 	}
 	reg.GaugeFunc("kv_replica_up", "1 if the replica has sent a heartbeat within the timeout.",
 		[]string{"shard", "replica", "node"}, func() []metrics.Sample {
@@ -236,8 +245,75 @@ func (c *Coordinator) UseCache(cfg cache.Config) {
 		func() float64 { return float64(c.cache.Stats().Entries) })
 }
 
-// UseKeys makes every public route require an API key with the right scope (ADR-0027).
-func (c *Coordinator) UseKeys(k *auth.Keyring) { c.keys = k }
+// UseKeys makes every public route require an API key with the right scope (ADR-0027),
+// and limits the keys that have a quota (Bonus 1, ADR-0046). RunQuotas does the limiter's
+// periodic work.
+func (c *Coordinator) UseKeys(k *auth.Keyring) {
+	c.keys = k
+	c.limiter = quota.NewLimiter(nil)
+	limits := func(value func(quota.Limit) float64) func() []metrics.Sample {
+		return func() []metrics.Sample {
+			var out []metrics.Sample
+			for name, lim := range c.keys.Limits() {
+				out = append(out, metrics.Sample{Labels: []string{name}, Value: value(lim)})
+			}
+			return out
+		}
+	}
+	reg := c.metrics.reg
+	reg.GaugeFunc("kv_quota_rate", "Each limited key name's quota: requests per second.",
+		[]string{"principal"}, limits(func(l quota.Limit) float64 { return l.Rate }))
+	reg.GaugeFunc("kv_quota_burst", "Each limited key name's quota: the burst, in requests.",
+		[]string{"principal"}, limits(func(l quota.Limit) float64 { return float64(l.Burst) }))
+	reg.GaugeFunc("kv_quota_client_instances", "Client instances of each limited key name seen in the last 10 s.",
+		[]string{"principal"}, func() []metrics.Sample {
+			var out []metrics.Sample
+			for name, n := range c.limiter.Instances() {
+				out = append(out, metrics.Sample{Labels: []string{name}, Value: float64(n)})
+			}
+			return out
+		})
+}
+
+// HeaderClientInstance names the client process a request comes from, so the coordinator
+// can count how many share a key's quota (ADR-0047). Optional; 1-64 letters, digits or '-'.
+const HeaderClientInstance = "KV-Client-Instance"
+
+// RunQuotas does the limiter's periodic work until ctx ends: every 10 s one "throttled"
+// log line per key refused in that time, instead of a line per 429 (ADR-0046, decision 7),
+// and every minute a sweep that frees the buckets of idle keys and of names that left the
+// keys file or lost their quota. Call it after UseKeys.
+func (c *Coordinator) RunQuotas(ctx context.Context) {
+	logs, sweeps := time.NewTicker(throttledWindow), time.NewTicker(time.Minute)
+	defer logs.Stop()
+	defer sweeps.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-logs.C:
+			c.logThrottled()
+		case <-sweeps.C:
+			c.limiter.Sweep(c.keys.Limits())
+		}
+	}
+}
+
+const throttledWindow = 10 * time.Second
+
+// logThrottled writes one line per key name refused since the last call, in name order:
+// {"msg":"throttled","principal":"tenant-a","count":4210,"window_s":10}.
+func (c *Coordinator) logThrottled() {
+	refused := c.limiter.TakeRefusals()
+	names := make([]string, 0, len(refused))
+	for name := range refused {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		slog.Info("throttled", "principal", name, "count", refused[name], "window_s", throttledWindow.Seconds())
+	}
+}
 
 // scopeOf is the scope an operation needs.
 func scopeOf(op, method string) string {
@@ -257,8 +333,9 @@ func scopeOf(op, method string) string {
 }
 
 // observe wraps a public route: it gives the request an ID (returned to the client),
-// checks its API key and scope, and afterwards counts it, records its latency and logs one
-// JSON line about it, naming the key (never its value).
+// checks its API key, quota and scope, and afterwards counts it, records its latency and
+// logs one JSON line about it, naming the key (never its value). A 429 from the key's quota
+// is counted and timed but not logged on its own line: RunQuotas logs them per key.
 func (c *Coordinator) observe(op func(*http.Request) string, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -284,12 +361,16 @@ func (c *Coordinator) observe(op func(*http.Request) string, h http.HandlerFunc)
 		if ri.cache != "" {
 			attrs = append(attrs, "cache", ri.cache)
 		}
-		slog.Info("request", attrs...)
+		if !ri.throttled {
+			slog.Info("request", attrs...)
+		}
 	}
 }
 
-// authorize checks the request's key, records its name as the principal, and answers 401
-// or 403 itself when the request may not go on.
+// authorize checks the request's key, records its name as the principal, takes a token
+// from the key's quota and checks the scope, in that order (ADR-0052, decision 2): a 401
+// takes no token, a 403 takes one. It answers 401, 429 or 403 itself when the request may
+// not go on.
 func (c *Coordinator) authorize(w http.ResponseWriter, r *http.Request, ri *reqInfo, scope string) bool {
 	if c.keys == nil {
 		return true
@@ -301,11 +382,62 @@ func (c *Coordinator) authorize(w http.ResponseWriter, r *http.Request, ri *reqI
 		return false
 	}
 	ri.principal = key.Name
+	if !c.admit(w, r, ri, key) {
+		return false
+	}
 	if !key.Allows(scope) {
 		httpx.WriteError(w, http.StatusForbidden, "this key may not "+scope)
 		return false
 	}
 	return true
+}
+
+// admit takes one token from the key's quota (ADR-0046, ADR-0052). A key without a quota
+// always goes on, and its answers carry no quota headers. Every answer to a limited key
+// carries them, refused or not. A token due within 25 ms is waited for here, and the wait
+// counts in the request's latency; a token further away gets a 429, before any replica is
+// asked.
+func (c *Coordinator) admit(w http.ResponseWriter, r *http.Request, ri *reqInfo, key auth.Key) bool {
+	d := c.limiter.Allow(key.Name, key.Quota, r.Header.Get(HeaderClientInstance))
+	if !d.Limited {
+		return true
+	}
+	if d.Paced {
+		c.metrics.paced.With(key.Name, strconv.FormatBool(!d.OK)).Inc()
+	}
+	rate := strconv.FormatFloat(d.Limit.Rate, 'f', -1, 64)
+	h := w.Header()
+	h.Set("KV-Quota-Limit", rate)
+	h.Set("KV-Quota-Burst", strconv.Itoa(d.Limit.Burst))
+	h.Set("KV-Quota-Instances", strconv.Itoa(d.Instances))
+	if !d.OK {
+		ri.throttled = true
+		// A refused request's wait is over 25 ms (MaxDelay), so rounded up it is at least 1 s.
+		h.Set("Retry-After", strconv.FormatInt(ceilDiv(d.Wait, time.Second), 10))
+		httpx.WriteJSON(w, http.StatusTooManyRequests, map[string]any{
+			"error":        fmt.Sprintf("quota exceeded for key %s: %s requests/s, burst %d", key.Name, rate, d.Limit.Burst),
+			"retryAfterMs": ceilDiv(d.Wait, time.Millisecond),
+		})
+		return false
+	}
+	if d.Delay > 0 {
+		if c.sleep != nil {
+			c.sleep(d.Delay)
+		} else {
+			time.Sleep(d.Delay)
+		}
+	}
+	return true
+}
+
+// ceilDiv is d in whole units, rounded up: 27.5 ms is 28 ms, 30 ms is 1 s. It doesn't
+// overflow for the largest Duration, which a very slow quota's wait can be.
+func ceilDiv(d, unit time.Duration) int64 {
+	n := int64(d / unit)
+	if d%unit != 0 {
+		n++
+	}
+	return n
 }
 
 // SDHandler is Prometheus' HTTP service discovery for the replicas (ADR-0035): every

@@ -239,3 +239,28 @@ func TestConcurrentOneKey(t *testing.T) {
 		t.Fatalf("%d accepted, want about 4,110 (the quota is not being used)", n)
 	}
 }
+
+// Instances recounts on its own: an instance that stops drops out of the gauge within
+// 11 s even if the key sends nothing more. Paced is set only for a valid instance header.
+func TestInstancesWithoutRequests(t *testing.T) {
+	c := &fakeClock{t: t0}
+	l := NewLimiter(c.now)
+	lim := &Limit{Rate: 400, Burst: 100}
+	if d := l.Allow("tenant-b", lim, "p1"); !d.Paced {
+		t.Fatal("a valid instance ID is not Paced")
+	}
+	if d := l.Allow("tenant-b", lim, "not valid!"); d.Paced {
+		t.Fatal("an invalid instance ID is Paced")
+	}
+	if d := l.Allow("tenant-b", lim, ""); d.Paced {
+		t.Fatal("no instance ID is Paced")
+	}
+	c.set(t0.Add(time.Second))
+	if n := l.Instances()["tenant-b"]; n != 2 { // p1 and "-"
+		t.Fatalf("instances %d, want 2", n)
+	}
+	c.set(t0.Add(11*time.Second + time.Millisecond))
+	if n := l.Instances()["tenant-b"]; n != 0 {
+		t.Fatalf("instances %d after 11 s of silence, want 0", n)
+	}
+}

@@ -1,6 +1,7 @@
 package quota
 
 import (
+	"math"
 	"testing"
 	"time"
 )
@@ -155,5 +156,25 @@ func TestSetCountsThePastAtTheOldRate(t *testing.T) {
 	}
 	if n := drain(b, t0.Add(110*ms)); n != 10 { // and the next 10 ms at the new rate
 		t.Fatalf("accepted %d after 10ms at 1000/s, want 10", n)
+	}
+}
+
+// A rate the keys file allows but whose wait is longer than a Duration holds (≈ 292
+// years): the wait is capped at the largest Duration instead of overflowing. Uncapped, on
+// amd64 the wait comes out negative, below maxDelay, and every request is accepted. (Not
+// with drain: that loop would never end there.)
+func TestWaitCappedForATinyRate(t *testing.T) {
+	for _, rate := range []float64{1e-9, 1e-12, 1e-300} {
+		b := NewBucket(rate, 1, t0)
+		if _, _, ok := b.Reserve(t0, 0); !ok {
+			t.Fatalf("rate %g: the one token refused", rate)
+		}
+		_, wait, ok := b.Reserve(t0, 25*ms)
+		if ok || wait <= 0 {
+			t.Fatalf("rate %g: ok=%v wait=%v, want refused with a positive wait", rate, ok, wait)
+		}
+		if rate < 1e-10 && wait != time.Duration(math.MaxInt64) {
+			t.Fatalf("rate %g: wait %v, want the largest Duration", rate, wait)
+		}
 	}
 }

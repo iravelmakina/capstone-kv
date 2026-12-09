@@ -28,10 +28,10 @@
 
 ## 4. Coordinator
 
-- [ ] 4.1 `observe`: authenticate → quota (sleep the delay when within 25 ms) → scope → handler; 429 with `Retry-After` (ceil seconds, ≥ 1) and `{"error", "retryAfterMs"}`; `KV-Quota-Limit/-Burst/-Instances` on every answer to a limited key; no per-request log line for a 429; one `throttled` line per key per 10 s — handler tests: 401 takes no token, 403 takes one; `/health/*` and `/version` never 429; a refused PUT leaves the item unchanged; headers on a 200; a request 1 ms after the bucket empties waits ≈ 1.5 ms and succeeds; `Retry-After: 1` for a 30 ms wait
-- [ ] 4.2 Gauges `kv_quota_rate`, `kv_quota_burst`, `kv_quota_client_instances` by principal; counter `kv_quota_paced_requests_total{principal, refused}` — metrics test
-- [ ] 4.4 `internal/scale`: `rateQuery` counts only `shard!=""` — executor test with refused requests in the fake metrics
-- [ ] 4.3 `api/openapi.yaml`: 429 on every public operation, the quota headers, `KV-Client-Instance` — the contract test passes
+- [x] 4.1 `observe`: authenticate → quota (sleep the delay when within 25 ms) → scope → handler; 429 with `Retry-After` (ceil seconds, ≥ 1) and `{"error", "retryAfterMs"}`; `KV-Quota-Limit/-Burst/-Instances` on every answer to a limited key; no per-request log line for a 429; one `throttled` line per key per 10 s — handler tests: 401 takes no token, 403 takes one; `/health/*` and `/version` never 429; a refused PUT leaves the item unchanged; headers on a 200; a request 1 ms after the bucket empties waits ≈ 1.5 ms and succeeds; `Retry-After: 1` for a 30 ms wait
+- [x] 4.2 Gauges `kv_quota_rate`, `kv_quota_burst`, `kv_quota_client_instances` by principal; counter `kv_quota_paced_requests_total{principal, refused}` — metrics test
+- [x] 4.4 `internal/scale`: `rateQuery` counts only `shard!=""` — executor test with refused requests in the fake metrics
+- [x] 4.3 `api/openapi.yaml`: 429 on every public operation, the quota headers, `KV-Client-Instance` — the contract test passes
 
 ## 5. Monitoring
 

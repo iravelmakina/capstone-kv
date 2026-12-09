@@ -174,6 +174,20 @@ func (k *Keyring) Check(token string) (Key, bool) {
 	return key, ok
 }
 
+// Limits returns the quota of every key name that has one, for the limiter's sweep: a
+// name missing here has left the keys file or lost its quota.
+func (k *Keyring) Limits() map[string]quota.Limit {
+	k.mu.RLock()
+	defer k.mu.RUnlock()
+	out := map[string]quota.Limit{}
+	for _, key := range k.byHash {
+		if key.Quota != nil {
+			out[key.Name] = *key.Quota
+		}
+	}
+	return out
+}
+
 // Bearer returns the token from an "Authorization: Bearer <token>" header value.
 func Bearer(header string) string {
 	const prefix = "Bearer "

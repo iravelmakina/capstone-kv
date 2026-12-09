@@ -227,3 +227,18 @@ func TestInvalidQuotaAtReloadKeepsTheOldKeys(t *testing.T) {
 		t.Fatalf("quota after a valid change: %v, want rate 200", key.Quota)
 	}
 }
+
+// Limits gives each limited name once, and leaves out names without a quota.
+func TestLimits(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "keys.json")
+	q := `{"rate":100,"burst":50}`
+	writeKeys(t, path, `[`+keyJSON("ops", "ko", "")+`,`+keyJSON("tenant-a", "old", q)+`,`+keyJSON("tenant-a", "new", q)+`]`)
+	k, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := k.Limits()
+	if len(got) != 1 || got["tenant-a"] != (quota.Limit{Rate: 100, Burst: 50}) {
+		t.Fatalf("Limits() = %v, want only tenant-a at 100/s, burst 50", got)
+	}
+}

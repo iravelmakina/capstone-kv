@@ -142,6 +142,7 @@ func main() {
 			}
 			coord.UseKeys(keys)
 			go keys.Watch(ctx, 5*time.Second)
+			go coord.RunQuotas(ctx) // Bonus 1: the throttled log line, the limiter's sweep
 		} else {
 			log.Print("no API keys file: the public API is open (local use only)")
 		}

@@ -82,6 +82,14 @@ const epsilon = 1e-9
 // seconds converts s to a Duration, rounded up to the nanosecond, so that sleeping for it
 // is always long enough. The 1e-3 ns slack keeps float noise from adding a whole
 // nanosecond: 41 tokens at 625/s is 65600000.000000007 ns.
+//
+// A wait too long for a Duration (about 292 years: a rate below about 1e-10/s, which the
+// keys file allows) is capped at the largest one. Converting it as it is would give a
+// result Go leaves undefined, negative on amd64, and so a wrong Retry-After.
 func seconds(s float64) time.Duration {
-	return time.Duration(math.Ceil(s*1e9 - 1e-3))
+	ns := math.Ceil(s*1e9 - 1e-3)
+	if ns >= math.MaxInt64 { // float64(MaxInt64) is 2^63, one past the largest Duration
+		return math.MaxInt64
+	}
+	return time.Duration(ns)
 }
