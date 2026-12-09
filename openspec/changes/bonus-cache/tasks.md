@@ -83,6 +83,6 @@
 
 ## 8. Wrap-up
 
-- [ ] 8.1 Whether to turn the cache on in the stack by default is decided from the numbers. If yes, a new ADR
-- [ ] 8.2 README (Bonus 3 row, ADRs 0049–0050, `docs/bonus3/`), `AGENT_WORKLOG.md` rows, control-question notes on when the cache hurts
-- [ ] 8.3 `openspec validate --all --strict`; PR to `main` after M5's PR #7 is merged
+- [x] 8.1 Whether to turn the cache on in the stack by default is decided from the numbers. If yes, a new ADR — decided 2026-12-09: off, as ADR-0049 says, so no new ADR (`docs/bonus3/benchmark.md`, "The default")
+- [x] 8.2 README (Bonus 3 row, ADRs 0049–0050, `docs/bonus3/`), `AGENT_WORKLOG.md` rows, control-question notes on when the cache hurts
+- [x] 8.3 `openspec validate --all --strict`; PR to `main` after M5's PR #7 is merged

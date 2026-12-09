@@ -346,3 +346,21 @@ write, is enough.
   - garbage-collection marking 3%.
 
   The profile is in the coalescing run's directory under `bench-results/`.
+
+## The default (task 8.1)
+
+**Decided 2026-12-09:** the cache stays **off by default** (`KV_CACHE_MB=0`, as ADR-0049
+decision 5 already says). No new ADR is needed. The author confirmed it in chat ("Так,
+роби все", in answer to "keep the cache off by default and do Bonus 3's README and
+control-question notes now?"), on Claude Code's recommendation, for four reasons:
+
+1. **The gain is local only.** The +50% is a local number. In AWS the coordinator's
+   instance is bound by the log pipeline as much as by the process, and the prediction
+   there was +13–15%. That number wasn't measured (task 7.1).
+2. **It hides outages.** With the cache on, hot keys of a set without quorum keep
+   answering 200, so M4's availability SLI and its 503 alerts see less of an outage.
+   Turning it on by default would need the alerts and the SLI rethought first.
+3. **Part of the gain is cheaper elsewhere.** About +11% of B's +50% comes from the heap
+   and is available with `GOGC`. Another fix the runs found (GOMAXPROCS in a CPU-limited
+   container) is worth more than the cache. Neither is part of this change.
+4. **M5's numbers stay valid.** M5 was defended with the cache absent.
