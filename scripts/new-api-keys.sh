@@ -3,11 +3,18 @@
 #   secrets/api-keys.json   hashes, names and scopes: what the coordinator loads
 #   secrets/<name>.key      each key's value, for the clients that use it
 #
-#   ops         read, write, delete, admin   smoke tests, failure tests, benchmark
-#   probe       read                         the monitor's probe (ADR-0029)
-#   mcp         read, write                  the MCP server's default key
-#   mcp-delete  read, write, delete          the MCP demo of a delete
-#   ops-agent   status                       the ops agent: cluster state only (M5, ADR-0034)
+#   name        scopes                       quota (rate/s, burst)  used by
+#   ops         read, write, delete, admin   none                   smoke tests, failure tests, benchmark
+#   probe       read                         none                   the monitor's probe (ADR-0029)
+#   mcp         read, write                  20, 20                 the MCP server's default key
+#   mcp-delete  read, write, delete          20, 20                 the MCP demo of a delete
+#   ops-agent   status                       none                   the ops agent: cluster state only (M5, ADR-0034)
+#   tenant-a    read, write                  100, 50                Bonus 1's demo tenants: the noisy
+#   tenant-b    read, write                  400, 100               neighbour and the one it shouldn't hurt
+#
+# A key with a quota is limited by the coordinator (Bonus 1, ADR-0046): the MCP keys so an
+# agent that loops can't flood the store; ops, probe and ops-agent never are. The analyst's
+# key (Bonus 2) is not made here: `make analyst-key` adds it to an existing file.
 #
 # Values are random (32 bytes, hex) and never printed. In AWS the secrets are made from
 # these files (`make secrets`, in a lab session): velmakina-kv/api-keys (the hashes),
@@ -24,14 +31,17 @@ chmod 700 "$DIR"
 umask 077
 
 entries=()
-for spec in "ops:read,write,delete,admin" "probe:read" "mcp:read,write" "mcp-delete:read,write,delete" "ops-agent:status"; do
-  name=${spec%%:*}
-  scopes=${spec#*:}
+# name:scopes[:rate:burst]
+for spec in "ops:read,write,delete,admin" "probe:read" "mcp:read,write:20:20" "mcp-delete:read,write,delete:20:20" \
+            "ops-agent:status" "tenant-a:read,write:100:50" "tenant-b:read,write:400:100"; do
+  IFS=: read -r name scopes rate burst <<< "$spec"
   value=$(openssl rand -hex 32)
   printf '%s' "$value" > "$DIR/$name.key"
   hash=$(printf '%s' "$value" | openssl dgst -sha256 -r | cut -d' ' -f1)
-  entries+=("{\"name\":\"$name\",\"sha256\":\"$hash\",\"scopes\":[\"${scopes//,/\",\"}\"]}")
+  quota=""
+  if [ -n "$rate" ]; then quota=",\"quota\":{\"rate\":$rate,\"burst\":$burst}"; fi
+  entries+=("{\"name\":\"$name\",\"sha256\":\"$hash\",\"scopes\":[\"${scopes//,/\",\"}\"]$quota}")
 done
 ( IFS=,; printf '[%s]\n' "${entries[*]}" ) > "$DIR/api-keys.json"
 chmod 644 "$DIR/api-keys.json"   # hashes only: readable by the coordinator's container
-echo "made keys ops, probe, mcp, mcp-delete, ops-agent in $DIR/ (values not shown)"
+echo "made keys ops, probe, mcp, mcp-delete, ops-agent, tenant-a, tenant-b in $DIR/ (values not shown)"
